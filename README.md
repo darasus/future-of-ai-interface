@@ -1,61 +1,57 @@
 # Future of AI Interface
 
-A local desktop workbench for running Claude coding agents as a board of threads. Each thread is
-one agent working in a folder on your machine. You direct all of it by voice: there are no text boxes
-and no buttons for starting, steering, approving or stopping a thread. The screen is for reading:
-click a thread and it opens to fill the window, with its task list, what it is doing now, what it
-answered and the files it wrote; Escape or the close button takes you back to the list. The
-individual tool calls are counted and folded away.
+A desktop app for running Claude coding agents by voice. Each piece of work is a **thread**: one agent
+working in a folder on your Mac. You start, steer, approve and stop threads by talking; the screen is
+for reading what they are doing and what they made.
 
-Everything runs on this machine in Electron. Threads, transcripts and settings are kept in one SQLite
-database, `future-of-ai-interface.db`, in the app's data folder (`~/Library/Application Support/future-of-ai-interface`
-on macOS). It is opened with Node's built-in `node:sqlite` through `@effect/sql-sqlite-node`, so there
-is no native module to compile. The tables are created by migrations in `src/main/services/Database.ts`;
-JSON files left by earlier versions are copied in the first time the database is created.
+![The board: a thread at work above the ones that have finished, and the line of lamps you talk to](docs/board.png)
 
-## Run it
+There are no text boxes and no buttons for directing a thread. Press Space, say what you want, and a
+voice assistant turns it into work for an agent, then tells you when the agent finishes or needs you.
 
-```bash
-pnpm install
-```
+## What it does
 
-```bash
-node node_modules/electron/install.js
-```
+- **Runs agents side by side.** Start as many threads as you like. The board shows what each is doing in
+  a line; a thread that needs you comes to the top.
+- **Reads you what matters.** When a thread wants to run a command or has a question, the assistant says
+  so and passes on your answer. Nothing is approved unless you say it.
+- **Shows the work.** Open a thread to see its task list, what it answered and the files it wrote, with
+  pages previewed as pages.
+- **Knows your projects.** "In the billing project" is enough; it finds the folder.
+- **Sees your screen when asked.** "Look at this error" sends a picture of the screen with the task.
+- **Keeps threads out of each other's way.** A second thread in the same repository gets its own copy
+  on its own branch.
+- **Remembers.** Tell it once that you always use pnpm, and every thread from then on is told too.
+- **Works from the background.** A shortcut starts a conversation from any app, and a notification
+  tells you when a thread finishes or is waiting.
 
-```bash
-pnpm dev
-```
+| A thread waiting for approval | The page a thread built, previewed in the app |
+| --- | --- |
+| ![An open thread with its task list and a request to run a command, answered by saying allow it or decline it](docs/thread.png) | ![The files view of a thread, showing the landing page it wrote](docs/files.png) |
 
-The second command downloads the Electron binary, which pnpm does not do on install. `pnpm build`
-followed by `pnpm start` runs the production bundles.
+## Install
 
-Every push to `main` and every pull request is type-checked and built by GitHub Actions
-(`.github/workflows/ci.yml`). It runs `pnpm typecheck` and `pnpm build`, the same two commands you
-can run here before pushing.
+You need:
 
-## Claude
+- A Mac with Apple silicon.
+- [Claude Code](https://code.claude.com/docs/en/overview) signed in on this Mac: run `claude` in a
+  terminal and use `/login`. Threads run on your Claude subscription.
+- An [OpenAI API key](https://platform.openai.com/api-keys) for the voice.
 
-Agents run through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), which
-starts the Claude Code binary bundled with the SDK. With **Use my Claude login** on (the default),
-the app drops `ANTHROPIC_API_KEY` from the agent's environment, so it signs in the way the `claude`
-CLI does: with your Claude subscription. If you are not signed in, run `claude` in a terminal and
-use `/login`. Turn the setting off to bill an API key from your environment instead.
+Then:
 
-Anthropic does not allow third-party products to offer claude.ai login to their users without
-approval. Using your own login on your own machine is what this app does; distributing it to other
-people would need API-key authentication.
+1. Download the `.dmg` from the [latest release](https://github.com/darasus/future-of-ai-interface/releases/latest)
+   and drag the app to Applications.
+2. Open it, open Settings (top right) and paste your OpenAI key. It is kept in your keychain.
+3. Press Space and allow the microphone when macOS asks.
 
-## Live voice
+The app keeps itself up to date from then on.
 
-Voice uses OpenAI's Live API (`gpt-live-1.1`) over WebRTC. Add an OpenAI API key in Settings; it is
-encrypted with the OS keychain and stays in the main process, which starts the session on the page's
-behalf. In development the key can also come from `OPENAI_API_KEY` in `.env.local`.
+## Talking to it
 
 Press Space, or click the line of lamps that runs across the window, to start talking; press it again
-to stop. The lamps show the pitch and loudness of both voices: yours in white, the assistant's in
-blue. The line is the floor of the window: the threads are listed from the top down above it, and an
-open thread fills the window.
+to stop. The lamps show the pitch and loudness of both voices: yours in white, the assistant's in blue.
+Control+Shift+Space does the same from any other app.
 
 What you can say:
 
@@ -78,10 +74,13 @@ What you can say:
 | "Open the thread about…" / "Go back to the list" | Shows that thread in the window, or returns to the list |
 | "Delete that thread" / "Delete the finished ones" | Removes threads for good. One idle thread goes at once; several, or one still working, are read back to you first and go only after you say yes. Files they wrote stay on disk |
 
-The assistant also speaks up on its own when a thread needs approval, has a question for you, finishes
-or fails. A thread that has asked something waits until you answer; the assistant cannot answer for
-you. Decisions made by voice leave a line in the thread's transcript, and a thread running without
-permission prompts shows a red **Bypass** beside its name when you open it.
+The assistant speaks up on its own when a thread needs approval, has a question for you, finishes or
+fails, and otherwise says as little as will do. A thread that has asked something waits until you
+answer; the assistant cannot answer for you. Decisions made by voice leave a line in the thread's
+transcript, and a thread running without permission prompts shows a red **Bypass** beside its name when
+you open it.
+
+Click a thread to open it. Escape, or the close button, goes back to the list.
 
 ## When the window is not in front
 
@@ -103,6 +102,24 @@ in the original folder that were not committed are not in the copy, and the thre
 branch until it is merged. Deleting a thread removes its copy and branch only if nothing was done there;
 a copy with a commit or a changed file is left on disk.
 
+## Accounts and what leaves your Mac
+
+Threads, transcripts, settings and what the assistant remembers are kept in one database on this Mac,
+in `~/Library/Application Support/future-of-ai-interface`. Three things go over the network:
+
+- **The agents talk to Anthropic.** They run through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview),
+  which starts the Claude Code program that ships inside the app. With **Use my Claude login** on (the
+  default) they sign in the way the `claude` command does, with your subscription, and ignore
+  `ANTHROPIC_API_KEY`. Turn it off to bill an API key from your environment instead.
+- **The voice talks to OpenAI.** Speech goes straight between the app and OpenAI's Live API. Your key is
+  encrypted with the macOS keychain and never reaches the page that draws the window.
+- **A picture of your screen goes to the thread's agent,** and so to Anthropic, only when you ask for it
+  in that request.
+
+Anthropic does not allow third-party products to offer claude.ai login to their users without approval.
+Using your own login on your own Mac is what this app does; a version handed out to other people would
+need API-key authentication.
+
 ## Updates
 
 An installed copy keeps itself up to date. It looks for a new version a few seconds after it starts
@@ -120,37 +137,11 @@ A downloaded version also goes in when you quit the app in the ordinary way. By 
 update?", "check for updates", "restart to update". A copy run from source with `pnpm dev` has nothing
 to update and says so.
 
-The installed app keeps its threads in `~/Library/Application Support/future-of-ai-interface`. A copy
-run from source keeps its own in `future-of-ai-interface-dev` beside it, started from a copy of the installed
-app's, so the two never write over each other.
+## Contributing
 
-## Releasing
-
-Bump `version` in `package.json`, commit, tag `vX.Y.Z` and push the tag. The release workflow
-(`.github/workflows/release.yml`) builds the macOS app for Apple silicon and publishes it to GitHub
-Releases, which is where installed copies look. `pnpm build:mac` makes the same build on this machine,
-in `release/`.
-
-The release's notes list every change since the release before it, one line per commit, so write a
-commit's first line as what changed for someone using the app. An installed copy shows the same notes
-when it offers the update. `scripts/release-notes.sh HEAD` prints what the next release would say.
-
-Add `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
-`APPLE_TEAM_ID` as repository secrets to sign and notarize the build. Without them it is signed ad
-hoc: it runs, and finds new versions, but cannot install them, because macOS only lets a properly
-signed app be replaced in place.
-
-## Layout
-
-| Path | What it holds |
-| --- | --- |
-| `src/shared` | Schemas for threads, artifacts and settings, and the typed request contract between the two processes |
-| `src/main` | The Electron main process: Effect services for the database, settings, threads (the Agent SDK), artifacts and voice |
-| `src/preload` | The sandboxed bridge exposed to the page as `window.fai` |
-| `src/renderer` | The interface, written with `@effect/ui`: stream queries for live data, one component per panel |
-
-`@effect/ui` is not on npm yet and is installed from the Effect team's snapshot builds, so its API
-may change. `node_modules/@effect/ui/AGENTS.md` is the reference to read before changing the UI.
+Bug reports and ideas are welcome as [issues](https://github.com/darasus/future-of-ai-interface/issues).
+To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md): how to run it from source, how it is laid
+out, and how changes and releases are made.
 
 ## License
 
