@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Every commit and tag: the notes list what changed since the release before this one.
+          fetch-depth: 0
       - name: Create draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -29,7 +32,12 @@ jobs:
             echo "Tag $TAG does not match package.json version $VERSION" >&2
             exit 1
           fi
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Future of AI Interface $VERSION" --generate-notes
+          # GitHub's own notes only list merged pull requests, so a change pushed straight to main
+          # went unmentioned. These list every commit. A release that already exists keeps the
+          # notes it has, in case they were edited by hand.
+          scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Future of AI Interface $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
   macos:
     needs: prepare
