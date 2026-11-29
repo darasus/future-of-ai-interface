@@ -131,6 +131,10 @@ Bump `version` in `package.json`, commit, tag `vX.Y.Z` and push the tag. The rel
 Releases, which is where installed copies look. `pnpm build:mac` makes the same build on this machine,
 in `release/`.
 
+The release's notes list every change since the release before it, one line per commit, so write a
+commit's first line as what changed for someone using the app. An installed copy shows the same notes
+when it offers the update. `scripts/release-notes.sh HEAD` prints what the next release would say.
+
 Add `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
 `APPLE_TEAM_ID` as repository secrets to sign and notarize the build. Without them it is signed ad
 hoc: it runs, and finds new versions, but cannot install them, because macOS only lets a properly
