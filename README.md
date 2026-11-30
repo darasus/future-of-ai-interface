@@ -53,6 +53,10 @@ Press Space, or click the line of lamps that runs across the window, to start ta
 to stop. The lamps show the pitch and loudness of both voices: yours in white, the assistant's in blue.
 Control+Shift+Space does the same from any other app.
 
+You can talk straight away. The conversation takes a second or two to connect, and what you say in
+that time is kept and played to the assistant once it is there, a little faster than you said it, so it
+has caught up with you by the end of your sentence.
+
 What you can say:
 
 | Say | What happens |
@@ -112,7 +116,8 @@ in `~/Library/Application Support/future-of-ai-interface`. Three things go over 
   default) they sign in the way the `claude` command does, with your subscription, and ignore
   `ANTHROPIC_API_KEY`. Turn it off to bill an API key from your environment instead.
 - **The voice talks to OpenAI.** Speech goes straight between the app and OpenAI's Live API. Your key is
-  encrypted with the macOS keychain and never reaches the page that draws the window.
+  encrypted with the macOS keychain and never reaches the page that draws the window. What you say while
+  a conversation is still connecting is held in memory until it connects, and dropped if it does not.
 - **A picture of your screen goes to the thread's agent,** and so to Anthropic, only when you ask for it
   in that request.
 

@@ -71,5 +71,6 @@ export const handlers: Handlers = {
   "memory.recap": () => Memory.use((memory) => memory.recap),
   "memory.setRecap": ({ text }) => Memory.use((memory) => memory.setRecap(text)),
   "voice.status": ({ live }) => Attention.use((attention) => attention.setVoiceLive(live)),
-  "voice.connect": ({ sdp }) => Voice.use((voice) => voice.connect(sdp))
+  "voice.prepare": () => Voice.use((voice) => voice.prepare),
+  "voice.connect": ({ onScreen, sdp }) => Voice.use((voice) => voice.connect(sdp, onScreen))
 }

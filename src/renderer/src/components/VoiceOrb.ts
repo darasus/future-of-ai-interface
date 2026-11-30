@@ -14,6 +14,7 @@ export const VoiceOrbMessage = UiSchema.TaggedEnum({
   HeldSpace: {},
   SucceededStartVoice: {},
   FailedStartVoice: { reason: Schema.String },
+  OpenedMicrophone: {},
   StartedSession: {},
   Heard: { role: Role, delta: Schema.String },
   UsedTool: { name: Schema.String },
@@ -57,6 +58,8 @@ export class StopVoice extends Command.Service<StopVoice>()("voice/StopVoice", {
 
 const toMessage = (event: VoiceEvent) => {
   switch (event._tag) {
+    case "Listening":
+      return VoiceOrbMessage.OpenedMicrophone()
     case "Started":
       return VoiceOrbMessage.StartedSession()
     case "Heard":
@@ -145,6 +148,9 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
     HeldSpace: ($) => $.model,
     SucceededStartVoice: ($) => $.model,
     FailedStartVoice: ($, { reason }) => $.evolve({ state: "off" as const, error: reason }),
+    // Being heard is what "live" means to the person talking. The other side
+    // may still be connecting; what they say until then is kept for it.
+    OpenedMicrophone: ($) => $.evolve({ state: "live" as const }),
     StartedSession: ($) => $.evolve({ state: "live" as const }),
     Heard: ($, { delta, role }) => {
       const last = $.model.lines.at(-1)

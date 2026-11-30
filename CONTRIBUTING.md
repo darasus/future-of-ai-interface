@@ -87,6 +87,13 @@ change. `node_modules/@effect/ui/AGENTS.md` is the reference to read before chan
   user has heard.
 - **The assistant says little.** Its instructions in `Voice.ts` set a length for each kind of reply.
   If you give it something new to say, say how short.
+- **You can talk the moment you ask to.** The microphone opens first and
+  `src/renderer/src/voice/held-microphone.js` keeps what it hears until the conversation has connected,
+  then plays it in faster than life until it has caught up. That file runs on the audio thread and is
+  shipped as it is, so it is plain JavaScript and imports nothing.
+- **Nothing is appended to a conversation as it starts.** The person may already be talking, and an
+  append at that moment cuts off their first words. What a conversation should know from its first
+  word goes into the instructions it is created with: `briefing` in `Voice.ts`.
 - **Comments say why.** A comment explains what the code cannot: the reason, the constraint, the thing
   that would otherwise be undone by the next person.
 

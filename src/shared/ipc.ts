@@ -106,8 +106,14 @@ export const Rpcs = {
   "memory.setRecap": rpc(Schema.Struct({ text: Schema.String }), Schema.Void),
   /** The window says whether a conversation is running, so the app knows when to notify instead. */
   "voice.status": rpc(Schema.Struct({ live: Schema.Boolean }), Schema.Void),
+  /** Asked as a conversation is about to start: whether it can, and whether macOS already allows the microphone. */
+  "voice.prepare": rpc(
+    Schema.Void,
+    Schema.Struct({ hasOpenAiKey: Schema.Boolean, microphoneAllowed: Schema.Boolean })
+  ),
+  /** Starts a conversation. `onScreen` is the thread the window is showing, so it knows from its first word. */
   "voice.connect": rpc(
-    Schema.Struct({ sdp: Schema.String }),
+    Schema.Struct({ sdp: Schema.String, onScreen: Schema.NullOr(Schema.String) }),
     Schema.Struct({ sessionId: Schema.String, sdp: Schema.String })
   )
 } as const

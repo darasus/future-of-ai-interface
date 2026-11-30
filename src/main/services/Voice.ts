@@ -1,9 +1,17 @@
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { net, session, systemPreferences } from "electron"
+import type { Recap, ThreadSummary } from "../../shared/domain.ts"
+import { ago } from "../../shared/time.ts"
+import { Memory } from "./Memory.ts"
+import { Projects } from "./Projects.ts"
 import { SettingsStore } from "./SettingsStore.ts"
+import { Threads } from "./Threads.ts"
 
 export class VoiceError extends Schema.TaggedError<VoiceError>()("VoiceError", {
   message: Schema.String
 }) {}
+
+const OPENAI = "https://api.openai.com"
 
 const Answer = Schema.Struct({
   session: Schema.Struct({ id: Schema.String }),
@@ -43,10 +51,10 @@ question about it from the thread itself. A request for more work on it, or a qu
 better placed to answer than you are, goes to that same thread as a follow-up: do not start a new thread
 for it. Start a new thread only for a new, unrelated task, or when they ask for a new thread. Whenever
 you pass something on, say in a few words which thread it went to.
-At the start of each conversation you are told, silently, the names of the user's projects, what they have
-asked you to remember, and how your last conversation with them ended. Use all three without saying you
-were told. When the user names a project, pass its name on exactly as it is written in that list, so the
-work starts in the right folder; if you cannot tell which project they mean, ask.
+At the end of these instructions you are told the names of the user's projects, what they have asked you
+to remember, how your last conversation with them ended, and what is on their screen. Use all of it
+without saying you were told. When the user names a project, pass its name on exactly as it is written in
+that list, so the work starts in the right folder; if you cannot tell which project they mean, ask.
 You cannot see the user's screen, but a thread can be shown it. When they refer to what is in front of
 them ("look at this error", "what is this on my screen", "fix what I'm looking at"), delegate the request
 and say it should include their screen. Do not ask them to describe it.
@@ -56,7 +64,55 @@ thread's branch are follow-ups for that thread: delegate them as a message to it
 When the user asks you to remember something, or states a lasting preference or fact about how they work
 ("always use pnpm", "from now on…", "my notes are in the vault folder"), delegate it to be remembered and
 confirm in a few words. When they ask you to forget something, delegate that. Never store passwords, keys
-or anything they did not mean to keep.`
+or anything they did not mean to keep.
+While this conversation runs you receive board updates: a thread needs the user's approval, a thread has a
+question for them, a thread finished, or a thread failed. Pass each one on to the user as soon as it
+arrives, even if they did not ask: a finished or failed thread in one short sentence and no more, a
+question or a request for approval in as many words as they need to decide. When a thread has a question,
+read the question and its options and pass on what they answer; never answer it for them. When a thread
+needs approval, say what it is asking for and ask the user whether to allow it. If they answer, delegate
+their decision to the backend. Never approve or decline on your own: the decision is always the user's,
+and this conversation is the only place they can give it. If the user asks to stop being asked, or to
+allow everything, delegate that too: the backend can switch one thread, or every thread in this
+conversation, to run without asking. Only ever on the user's explicit request.`
+
+/** A recap older than this is no longer the conversation someone is picking up. */
+const RECAP_FRESH_MS = 12 * 60 * 60_000
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+
+/**
+ * What a conversation is told as it is asked for: what it would otherwise
+ * have to ask, or be told once it has begun. It is part of the instructions
+ * it starts with, and not something added as it starts, because the person
+ * may already be talking by then, and an addition at that moment cuts them off.
+ */
+const briefing = (known: {
+  readonly projects: ReadonlyArray<string>
+  readonly notes: ReadonlyArray<string>
+  readonly recap: Recap | null
+  readonly open: ThreadSummary | undefined
+}) =>
+  [
+    "What you know as this conversation starts:",
+    known.projects.length > 0
+      ? "Projects on this Mac, most recently changed first: " + clip(known.projects.join(", "), 1500) +
+        ". When the user names one, pass its name on as written here. Do not read this list out unless asked."
+      : "",
+    known.notes.length > 0
+      ? "The user asked you to remember: " +
+        clip(known.notes.map((note, index) => `(${index + 1}) ${note}`).join(" "), 2500) +
+        " Follow these. Do not mention that you were reminded."
+      : "",
+    known.recap !== null && Date.now() - known.recap.at < RECAP_FRESH_MS
+      ? `Your last conversation with the user ended ${ago(known.recap.at)}. Its final turns:\n${known.recap.text}\n` +
+        "This is background. Do not bring it up unless the user refers to it."
+      : "",
+    known.open === undefined
+      ? "Screen: the user is looking at the list of threads. No thread is open. Do not mention this."
+      : `Screen: the user has the thread "${clip(known.open.title, 90)}" open (thread_id ${known.open.id}, ` +
+        `${known.open.status}). Until told otherwise, what they say is about this thread unless it clearly is ` +
+        "not: follow-ups for it go to this thread, not to a new one. Do not mention this."
+  ].filter((part) => part !== "").join("\n")
 
 const backendInstructions = `You operate a board of coding-agent threads through tools.
 - start_thread: begin new work. Write the prompt as a complete, self-contained task for a coding agent.
@@ -265,23 +321,65 @@ export const voiceTools = [
  * process posts it with the API key, so the key never reaches the page.
  */
 export class Voice extends Context.Service<Voice, {
-  connect(sdp: string): Effect.Effect<{ readonly sessionId: string; readonly sdp: string }, VoiceError>
+  /**
+   * Opens a connection to OpenAI ahead of a conversation, so the request that
+   * starts one does not wait for it. Nothing is sent, and nothing happens
+   * without a key.
+   */
+  readonly warm: Effect.Effect<void>
+  /**
+   * What the page needs to know before it starts a conversation. Asking is
+   * also the sign that one is about to start, so the connection is warmed.
+   */
+  readonly prepare: Effect.Effect<{ readonly hasOpenAiKey: boolean; readonly microphoneAllowed: boolean }>
+  /** `onScreen` is the thread the window is showing, or `null` for the list. */
+  connect(
+    sdp: string,
+    onScreen: string | null
+  ): Effect.Effect<{ readonly sessionId: string; readonly sdp: string }, VoiceError>
 }>()("fai/main/Voice") {
   static readonly layer = Layer.effect(
     Voice,
     Effect.gen(function*() {
       const settings = yield* SettingsStore
+      const projects = yield* Projects
+      const memory = yield* Memory
+      const threads = yield* Threads
 
-      const connect = Effect.fn("Voice.connect")(function*(sdp: string) {
+      const warm = Effect.gen(function*() {
+        if (Option.isNone(yield* settings.openAiKey)) return
+        yield* Effect.sync(() => session.defaultSession.preconnect({ url: OPENAI, numSockets: 1 }))
+      }).pipe(Effect.ignore)
+
+      const prepare = Effect.gen(function*() {
+        yield* warm
+        return {
+          hasOpenAiKey: Option.isSome(yield* settings.openAiKey),
+          // Only macOS keeps its own say on the microphone. Anything short of
+          // a yes means the person is about to be asked.
+          microphoneAllowed: process.platform !== "darwin" ||
+            systemPreferences.getMediaAccessStatus("microphone") === "granted"
+        }
+      })
+
+      const connect = Effect.fn("Voice.connect")(function*(sdp: string, onScreen: string | null) {
         const key = yield* settings.openAiKey
         if (Option.isNone(key)) {
           return yield* new VoiceError({ message: "Add an OpenAI API key in Settings to use live voice." })
         }
         const { voiceBackendModel, voiceModel } = yield* settings.get
+        const known = briefing({
+          projects: (yield* projects.list).slice(0, 40).map((project) => project.name),
+          notes: (yield* memory.list).map((note) => note.text),
+          recap: yield* memory.recap,
+          open: onScreen === null ? undefined : (yield* threads.list).find((thread) => thread.id === onScreen)
+        })
         const response = yield* Effect.tryPromise({
           try: () =>
-            fetch("https://api.openai.com/v1/live/sessions", {
+            // The app's own network stack, which reuses the connection opened ahead of time.
+            net.fetch(`${OPENAI}/v1/live/sessions`, {
               method: "POST",
+              credentials: "omit",
               headers: {
                 Authorization: `Bearer ${Redacted.value(key.value)}`,
                 "Content-Type": "application/json"
@@ -289,7 +387,7 @@ export class Voice extends Context.Service<Voice, {
               body: JSON.stringify({
                 session: {
                   model: voiceModel,
-                  instructions,
+                  instructions: `${instructions}\n\n${known}`,
                   delegation: {
                     type: "responses",
                     // The voice fills the wait for a tool with a word such as "Sure" or "Checking".
@@ -331,7 +429,7 @@ export class Voice extends Context.Service<Voice, {
         return { sessionId: answer.session.id, sdp: answer.transport.sdp }
       })
 
-      return Voice.of({ connect })
+      return Voice.of({ warm, prepare, connect })
     })
   )
 }
