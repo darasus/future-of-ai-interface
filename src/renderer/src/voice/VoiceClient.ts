@@ -3,21 +3,22 @@ import {
   type Intelligence,
   intelligenceModels,
   type Item,
-  type MemoryNote,
   type PermissionMode,
-  type Project,
   type Question,
-  type Recap,
   type ThreadStatus,
   type ThreadSummary,
   type Todo,
   type UpdateStatus
 } from "../../../shared/domain.ts"
 import type { AppEvent } from "../../../shared/ipc.ts"
+import { ago } from "../../../shared/time.ts"
 import { updateLine } from "../format.ts"
 import { Bridge } from "../services/Bridge.ts"
+import heldMicrophoneUrl from "./held-microphone.js?url&no-inline"
 
 export const VoiceEvent = Schema.Union([
+  /** The microphone is open and what is said is being kept, though the other side may not be there yet. */
+  Schema.TaggedStruct("Listening", {}),
   Schema.TaggedStruct("Started", {}),
   Schema.TaggedStruct("Heard", { role: Schema.Literals(["user", "assistant"]), delta: Schema.String }),
   Schema.TaggedStruct("UsedTool", { name: Schema.String }),
@@ -39,18 +40,56 @@ const ToolCall = Schema.Struct({
 })
 const decodeToolCall = Schema.decodeUnknownOption(ToolCall)
 
-const iceGathered = (connection: RTCPeerConnection) =>
+/**
+ * Waits until the offer names a way to reach this machine. The first ones
+ * arrive at once and are enough: the other side is the one with a public
+ * address, and the rest of the set takes ten times as long to gather.
+ */
+const candidatesGathered = (connection: RTCPeerConnection) =>
   new Promise<void>((resolve) => {
     if (connection.iceGatheringState === "complete") return resolve()
-    const check = () => {
-      if (connection.iceGatheringState !== "complete") return
-      connection.removeEventListener("icegatheringstatechange", check)
+    let grace: ReturnType<typeof setTimeout> | null = null
+    const done = () => {
+      connection.removeEventListener("icecandidate", onCandidate)
+      connection.removeEventListener("icegatheringstatechange", onState)
+      if (grace !== null) clearTimeout(grace)
+      clearTimeout(limit)
       resolve()
     }
-    connection.addEventListener("icegatheringstatechange", check)
-    // A network without a full candidate set still gets an offer.
-    setTimeout(resolve, 4000)
+    // A moment more, so the candidates that come together go together.
+    const onCandidate = () => {
+      grace ??= setTimeout(done, 30)
+    }
+    const onState = () => {
+      if (connection.iceGatheringState === "complete") done()
+    }
+    // A network that offers none still gets an offer.
+    const limit = setTimeout(done, 1500)
+    connection.addEventListener("icecandidate", onCandidate)
+    connection.addEventListener("icegatheringstatechange", onState)
+    if (connection.localDescription?.sdp.includes("a=candidate") === true) onCandidate()
   })
+
+/**
+ * Puts the holder of the microphone in front of the connection: it keeps what
+ * is said while the conversation connects. Resolves with `null` when it cannot
+ * be loaded, and the microphone is then wired straight through.
+ */
+const holdMicrophone = (context: AudioContext, outgoing: AudioNode) =>
+  context.audioWorklet.addModule(heldMicrophoneUrl).then(
+    () => {
+      const node = new AudioWorkletNode(context, "held-microphone", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: "explicit"
+      })
+      node.connect(outgoing)
+      return node as AudioWorkletNode | null
+    },
+    () => null
+  )
 
 /**
  * How loud each pitch is right now, for both sides of the conversation. Each
@@ -85,10 +124,21 @@ const meter = (context: AudioContext, stream: MediaStream): Meter => {
 interface Session {
   readonly connection: RTCPeerConnection
   readonly channel: RTCDataChannel
-  readonly microphone: MediaStream
   readonly audio: HTMLAudioElement
   readonly context: AudioContext
-  readonly input: Meter
+  /** What the other side hears. The microphone reaches it by way of its holder. */
+  readonly outgoing: MediaStreamAudioDestinationNode
+  /** What keeps the microphone's sound while the conversation connects, or `null` when it could not be loaded. */
+  readonly holder: Promise<AudioWorkletNode | null>
+  /** The microphone and its sound, once it is open. */
+  microphone: MediaStream | null
+  input: Meter | null
+  /** Whether the person has been told, by sight and sound, that they are being heard. */
+  heard: boolean
+  /** Whether the other side has said it is ready. */
+  started: boolean
+  /** The thread the conversation was told is on screen when it was asked for. */
+  readonly toldScreen: string | null
   /** The other side's voice, once its audio arrives. */
   output: Meter | null
   /** Stops listening to the board. */
@@ -107,23 +157,10 @@ interface Seen {
 const MAX_UPDATE = 900
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
-/** How long ago something was, the way someone would say it. */
-const ago = (at: number) => {
-  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000))
-  if (minutes < 1) return "just now"
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`
-  const days = Math.round(hours / 24)
-  return days < 60 ? `${days} day${days === 1 ? "" : "s"} ago` : `${Math.round(days / 30)} months ago`
-}
-
 /** The words of a sentence that carry its meaning, for matching one sentence against another. */
 const keyWords = (text: string) =>
   new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2))
 
-/** A recap older than this is no longer the conversation someone is picking up. */
-const RECAP_FRESH_MS = 12 * 60 * 60_000
 const RECAP_TURNS = 8
 
 /** A task list in a sentence, for the voice model to pass on. */
@@ -174,16 +211,6 @@ const spokenModes: Record<string, PermissionMode> = {
   bypass: "bypassPermissions"
 }
 
-const boardBriefing = `While this conversation runs you receive board updates: a thread needs the user's
-approval, a thread has a question for them, a thread finished, or a thread failed. Pass each one on to the user
-as soon as it arrives, even if they did not ask: a finished or failed thread in one short sentence and no
-more, a question or a request for approval in as many words as they need to decide. When a thread has a question, read the
-question and its options and pass on what they answer; never answer it for them. When a thread needs approval, say what it is asking for and ask the
-user whether to allow it. If they answer, delegate their decision to the backend. Never approve or decline on
-your own: the decision is always the user's, and this conversation is the only place they can give it.
-If the user asks to stop being asked, or to allow everything, delegate that too: the backend can switch one
-thread, or every thread in this conversation, to run without asking. Only ever on the user's explicit request.`
-
 /**
  * One live voice conversation over WebRTC. Speech goes straight between this
  * page and OpenAI; the session itself is started by the main process, which
@@ -224,21 +251,36 @@ export class VoiceClient extends Context.Service<VoiceClient, {
        * interface is not told: it already knows, and a late announcement could
        * land on the next conversation instead.
        */
+      /** Says, once, that the person is being heard: to the app, and by ear when the window is out of sight. */
+      const nowHearing = (hearing: Session) => {
+        if (hearing.heard) return
+        hearing.heard = true
+        reportLive(true)
+        cue(true)
+      }
+
+      /** Releases the microphone and the sound of a session that is over. */
+      const letGo = (ending: Session) => {
+        if (ending.heard) {
+          reportLive(false)
+          cue(false)
+        }
+        for (const track of ending.microphone?.getTracks() ?? []) track.stop()
+        ending.audio.srcObject = null
+        void ending.context.close().catch(() => undefined)
+      }
+
       const teardown = (reason: string | null, byUser = false) => {
         if (session === null) return
         const ending = session
         session = null
         saveRecap()
-        reportLive(false)
-        cue(false)
         ending.stopWatching()
         heard.clear()
         asked.clear()
         awaitingDelete = null
         sessionMode = null
-        for (const track of ending.microphone.getTracks()) track.stop()
-        ending.audio.srcObject = null
-        void ending.context.close().catch(() => undefined)
+        letGo(ending)
         const hangUp = () => {
           ending.channel.close()
           ending.connection.close()
@@ -567,45 +609,6 @@ export class VoiceClient extends Context.Service<VoiceClient, {
           .map((turn) => `${turn.role === "user" ? "User" : "You"}: ${clip(turn.text.replace(/\s+/g, " ").trim(), 220)}`)
           .join("\n")
         void window.fai.invoke("memory.setRecap", { text })
-      }
-
-      let briefings = 0
-      /** Tells a new conversation, without it speaking, what it would otherwise have to ask. */
-      const briefSession = async (channel: RTCDataChannel) => {
-        const [projects, notes, recap] = await Promise.all([
-          window.fai.invoke("projects.find", { query: "" }),
-          window.fai.invoke("memory.list", undefined),
-          window.fai.invoke("memory.recap", undefined)
-        ])
-        if (channel.readyState !== "open" || session?.channel !== channel) return
-        const tell = (content: string) =>
-          channel.send(JSON.stringify({
-            type: "session.instructions.append",
-            event_id: `brief_${++briefings}`,
-            delegation_id: null,
-            content: clip(content, MAX_UPDATE)
-          }))
-        const names = projects.ok ? (projects.value as ReadonlyArray<Project>).map((project) => project.name) : []
-        if (names.length > 0) {
-          tell(
-            "Projects on this Mac, most recently changed first: " + names.join(", ") +
-              ". When the user names one, pass its name on as written here. Do not read this list out unless asked."
-          )
-        }
-        const remembered = notes.ok ? (notes.value as ReadonlyArray<MemoryNote>).map((note) => note.text) : []
-        if (remembered.length > 0) {
-          tell(
-            "The user asked you to remember: " + remembered.map((note, index) => `(${index + 1}) ${note}`).join(" ") +
-              " Follow these. Do not mention that you were reminded."
-          )
-        }
-        const last = recap.ok ? recap.value as Recap | null : null
-        if (last !== null && Date.now() - last.at < RECAP_FRESH_MS) {
-          tell(
-            `Your last conversation with the user ended ${ago(last.at)}. Its final turns:\n${last.text}\n` +
-              "This is background. Do not bring it up unless the user refers to it."
-          )
-        }
       }
 
       const findProject = (query: string) =>
@@ -1057,17 +1060,19 @@ export class VoiceClient extends Context.Service<VoiceClient, {
             note(channel, "")
             break
           case "session.started":
-            channel.send(JSON.stringify({
-              type: "session.instructions.append",
-              event_id: "board_briefing",
-              delegation_id: null,
-              content: boardBriefing
-            }))
-            if (session !== null) session.stopWatching = watchBoard(channel)
-            if (onScreen !== null) void tellScreen(channel)
-            void briefSession(channel)
-            reportLive(true)
-            cue(true)
+            if (session !== null) {
+              const live = session
+              live.stopWatching = watchBoard(channel)
+              live.started = true
+              // What was said while this was connecting is played to it now.
+              // Nothing is appended to the conversation at this point: it was
+              // told what it needs when it was asked for, because an append
+              // here cuts off the start of what is being played.
+              void live.holder.then((holder) => holder?.port.postMessage("release"))
+              nowHearing(live)
+              // Unless the screen changed while it was connecting.
+              if (onScreen !== live.toldScreen) void tellScreen(channel)
+            }
             emit({ _tag: "Started" })
             break
           case "session.input_transcript.delta":
@@ -1132,29 +1137,75 @@ export class VoiceClient extends Context.Service<VoiceClient, {
        */
       let presses = 0
 
-      const connect = async (stale: () => boolean) => {
-        if (session !== null) return
-        // Ask for the key before the microphone, so nobody grants access for nothing.
-        const settings = await window.fai.invoke("settings.get", undefined)
-        if (stale()) return
-        if (settings.ok && !(settings.value as { readonly hasOpenAiKey: boolean }).hasOpenAiKey) {
-          throw new Error("Add an OpenAI API key in Settings to use live voice.")
-        }
-        const microphone = await navigator.mediaDevices.getUserMedia({ audio: true })
-        if (stale()) {
+      /**
+       * Opens the microphone and starts keeping what it hears. This runs
+       * beside the connecting, not before it, so the person can talk as soon
+       * as the microphone is open, which is well before the other side is there.
+       */
+      const listen = async (mine: Session, opening: Promise<MediaStream>) => {
+        const microphone = await opening
+        if (session !== mine) {
           // Stopped while the microphone was being opened: let go of it again.
           for (const track of microphone.getTracks()) track.stop()
           return
         }
+        mine.microphone = microphone
+        mine.input = meter(mine.context, microphone)
+        const holder = await mine.holder
+        // The sound only moves while the audio clock runs.
+        if (mine.context.state !== "running") await mine.context.resume().catch(() => undefined)
+        if (session !== mine) return
+        const direct = microphone.getAudioTracks()[0]
+        if (mine.context.state === "running" || direct === undefined) {
+          mine.context.createMediaStreamSource(microphone).connect(holder ?? mine.outgoing)
+        } else {
+          // It will not run, so nothing can be kept: the microphone goes to the
+          // other side as it is, the way it would without a holder.
+          await mine.connection.getSenders()[0]?.replaceTrack(direct).catch(() => undefined)
+        }
+        nowHearing(mine)
+        emit({ _tag: "Listening" })
+      }
+
+      const connect = async (stale: () => boolean) => {
+        if (session !== null) return
+        // Asked before the microphone, so nobody grants access for nothing.
+        const ready = await window.fai.invoke("voice.prepare", undefined)
+        if (stale()) return
+        const can = ready.ok
+          ? ready.value as { readonly hasOpenAiKey: boolean; readonly microphoneAllowed: boolean }
+          : null
+        if (can !== null && !can.hasOpenAiKey) {
+          throw new Error("Add an OpenAI API key in Settings to use live voice.")
+        }
+        // The microphone is asked for before anything else is set up: how soon
+        // it opens is how soon the person can talk.
+        const opening = navigator.mediaDevices.getUserMedia({ audio: true })
         const connection = new RTCPeerConnection()
         const audio = new Audio()
         audio.autoplay = true
         const context = new AudioContext()
-        const input = meter(context, microphone)
-        for (const track of microphone.getAudioTracks()) connection.addTrack(track, microphone)
+        // What the connection sends exists from the start, so the connection
+        // can be made while the microphone is still opening.
+        const outgoing = context.createMediaStreamDestination()
+        for (const track of outgoing.stream.getAudioTracks()) connection.addTrack(track, outgoing.stream)
         // The event channel has to exist before the offer is made.
         const channel = connection.createDataChannel("oai-events")
-        const mine: Session = { connection, channel, microphone, audio, context, input, output: null, stopWatching: () => undefined }
+        const mine: Session = {
+          connection,
+          channel,
+          audio,
+          context,
+          outgoing,
+          holder: holdMicrophone(context, outgoing),
+          microphone: null,
+          input: null,
+          heard: false,
+          started: false,
+          toldScreen: onScreen,
+          output: null,
+          stopWatching: () => undefined
+        }
         session = mine
         connection.addEventListener("track", (event) => {
           if (session !== mine) return
@@ -1170,24 +1221,33 @@ export class VoiceClient extends Context.Service<VoiceClient, {
             teardown("The voice connection dropped.")
           }
         })
-        try {
+        const negotiate = async () => {
           await connection.setLocalDescription(await connection.createOffer())
-          await iceGathered(connection)
+          await candidatesGathered(connection)
           // Stopped already: do not open a session on the server for nobody.
           if (session !== mine) return
-          const reply = await window.fai.invoke("voice.connect", { sdp: connection.localDescription?.sdp ?? "" })
+          const reply = await window.fai.invoke("voice.connect", {
+            sdp: connection.localDescription?.sdp ?? "",
+            onScreen: mine.toldScreen
+          })
           if (session !== mine) return
           if (!reply.ok) throw new Error(reply.error)
           const answer = reply.value as { readonly sdp: string }
           await connection.setRemoteDescription({ type: "answer", sdp: answer.sdp })
+        }
+        try {
+          const listening = listen(mine, opening)
+          // Someone macOS has yet to ask about the microphone answers that
+          // first: no session is opened on the server for a "no".
+          if (can?.microphoneAllowed !== true) await listening
+          await Promise.all([listening, negotiate()])
         } catch (error) {
           // Stopped while it was still connecting: that was asked for, and
           // everything is already closed. It is not a failure to report.
           if (session !== mine) return
           session = null
-          for (const track of microphone.getTracks()) track.stop()
+          letGo(mine)
           connection.close()
-          void context.close().catch(() => undefined)
           throw error
         }
       }
@@ -1226,10 +1286,10 @@ export class VoiceClient extends Context.Service<VoiceClient, {
 
       const spectrum = (): Spectrum => {
         if (session === null) return SILENCE
-        session.input.analyser.getByteFrequencyData(session.input.bands)
+        session.input?.analyser.getByteFrequencyData(session.input.bands)
         session.output?.analyser.getByteFrequencyData(session.output.bands)
         return {
-          input: session.input.bands,
+          input: session.input?.bands ?? null,
           output: session.output?.bands ?? null,
           binHz: session.context.sampleRate / FFT_SIZE
         }

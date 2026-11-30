@@ -266,6 +266,11 @@ const main = async () => {
 
 
   createWindow()
+  // Coming to the app is often followed by talking to it, so the connection a
+  // conversation starts with is opened as the window comes to the front.
+  const warmVoice = () => void runtime.runPromise(Voice.use((voice) => voice.prepare))
+  warmVoice()
+  app.on("browser-window-focus", warmVoice)
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
