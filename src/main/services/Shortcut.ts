@@ -19,8 +19,16 @@ export class Shortcut extends Context.Service<Shortcut, {
       const events = yield* Events
       let held: string | null = null
 
+      /**
+       * A copy run with its own data folder is one being tried out beside the
+       * real app. It never takes the combination: macOS hands a combination to
+       * whichever app asked for it last, so it would take it from the real app
+       * and answer, microphone open, when its owner meant to talk to that.
+       */
+      const trial = process.env.FAI_DATA_DIR !== undefined
+
       const sync = Effect.gen(function*() {
-        const { voiceShortcut } = yield* settings.get
+        const voiceShortcut = trial ? null : (yield* settings.get).voiceShortcut
         if (voiceShortcut !== held) {
           if (held !== null) globalShortcut.unregister(held)
           held = null
