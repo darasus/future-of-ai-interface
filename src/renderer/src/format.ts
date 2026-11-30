@@ -15,6 +15,12 @@ export const modelLabel = (model: string) => {
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
+/** An amount of money as it is written: $2, $2.50, $0.04. */
+export const money = (usd: number) => {
+  const text = usd.toFixed(2)
+  return `$${text.endsWith(".00") ? text.slice(0, -3) : text}`
+}
+
 export const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? cwd
 
 const sameDay = (a: Date, b: Date) =>

@@ -66,12 +66,16 @@ What you can say:
 | "Look at this error on my screen and fix it" | A picture of the screen your pointer is on goes to the thread with the task. macOS asks once for permission to record the screen |
 | "…on its own branch" / "…in a separate copy" | The thread works in a git worktree made for it, on a new `fai/…` branch. This also happens by itself when another thread is already working in the same repository |
 | "…this one is simple" / "…this needs the best model" | The thread runs on a model to match: Haiku for low, Sonnet for medium, Opus for high, Fable for best. Unsaid, it uses the Claude Code default |
+| "…plan it first" | The thread reads and thinks, changes nothing, and stops with a plan. The assistant tells you what it intends to do; say "go ahead", or say what to change and it plans again. Once you approve, its file edits go through without asking; commands still ask |
 | "Tell that thread to…" | A follow-up is sent to an existing thread |
 | "Allow it" / "Decline it" | Answers what a paused thread is asking for, once it has been read to you |
 | (your answer to a question) | When a thread stops to ask you something, the assistant reads you the question and its options and passes on what you say: one of the options, or your own words |
 | "Stop asking, bypass permissions" | That thread, or every thread in the conversation, runs without asking |
 | "Ask me again" | Turns permission prompts back on |
 | "Stop that thread" | Interrupts a thread that is working |
+| "What's it doing?" | What the thread is on now, and what any helper agents it started are doing, in a line each |
+| "What has it cost?" / "Stop it if it goes over two dollars" | What the thread has cost so far at API prices, which is an estimate on a subscription, and a cap on it. A thread that reaches its cap stops and takes no more work until you raise it |
+| "Undo what that thread did" | Puts back the files its latest request changed, after telling you which and asking. Say it again to go one request further back. It covers files the agent edited itself, not what a command it ran created or changed |
 | "What did it change?" | The files a thread changed and how many lines. For a thread with its own copy, everything since the copy was made |
 | "Commit that" / "Open a pull request" / "Merge it" | Passed to the thread as a follow-up; its agent does it |
 | "Remember that I always use pnpm" / "Forget that" | Kept between conversations, told to the assistant each time you start talking, and given to every thread as a standing instruction. Settings lists what is remembered |

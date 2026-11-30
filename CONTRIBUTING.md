@@ -94,6 +94,9 @@ change. `node_modules/@effect/ui/AGENTS.md` is the reference to read before chan
 - **Nothing is appended to a conversation as it starts.** The person may already be talking, and an
   append at that moment cuts off their first words. What a conversation should know from its first
   word goes into the instructions it is created with: `briefing` in `Voice.ts`.
+- **A thread's cost is a running total.** A session only reports what it spent itself, and a thread is
+  many sessions, so `Threads` adds each to what came before and asks for the total every few seconds
+  while one runs. That is also what holds a thread to its spending limit.
 - **Comments say why.** A comment explains what the code cannot: the reason, the constraint, the thing
   that would otherwise be undone by the next person.
 
@@ -116,6 +119,7 @@ There is no automated test suite yet. CI type-checks and builds every pull reque
 tried by running the app. A few things make that easier:
 
 - `FAI_DATA_DIR=/some/empty/folder pnpm dev` runs a copy with its own data, leaving your threads alone.
+  Such a copy does not take the global shortcut, so it cannot answer when you meant to talk to the real app.
 - `pnpm exec electron-vite dev --remoteDebuggingPort 9222` lets you drive and inspect the window over
   the Chrome DevTools Protocol; adding `--inspect 9230` does the same for the main process.
 - `FAI_SCREEN_FIXTURE=/path/to/image.png` uses that image in place of the real screen, so "look at my

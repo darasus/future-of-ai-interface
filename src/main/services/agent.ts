@@ -42,10 +42,15 @@ class InputQueue {
   private waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null
   private ended = false
 
-  /** Adds a message, with a picture of the screen in front of it when there is one. */
-  push(text: string, shot: Shot | null = null): void {
+  /**
+   * Adds a message, with a picture of the screen in front of it when there is
+   * one. `id` is the message's own id in the session: the point its file
+   * changes can later be undone to.
+   */
+  push(text: string, shot: Shot | null = null, id: string | null = null): void {
     const message: SDKUserMessage = {
       type: "user",
+      ...(id === null ? {} : { uuid: id as NonNullable<SDKUserMessage["uuid"]> }),
       message: {
         role: "user",
         content: shot === null
@@ -113,6 +118,8 @@ export interface AgentSessionOptions {
   readonly canUseTool: CanUseTool
   /** What this session should know on top of the usual briefing, or an empty string. */
   readonly briefing: string
+  /** The most this session may spend, in dollars, or `null` for no limit. */
+  readonly budgetUsd: number | null
 }
 
 /**
@@ -170,6 +177,11 @@ export const openSession = (options: AgentSessionOptions): AgentSession => {
     cwd: options.cwd,
     permissionMode: sdkMode(options.permissionMode),
     includePartialMessages: true,
+    // Every file is backed up before the agent changes it, so a request's changes can be undone.
+    enableFileCheckpointing: true,
+    // A helper agent says what it is doing in a line, every half minute or so.
+    agentProgressSummaries: true,
+    ...(options.budgetUsd === null ? {} : { maxBudgetUsd: options.budgetUsd }),
     canUseTool: options.canUseTool,
     systemPrompt: { type: "preset", preset: "claude_code", append: [taskListBriefing, questionBriefing, options.briefing].filter((part) => part !== "").join("\n\n") },
     // The task tools are only offered when asked for. They are bookkeeping, so they never prompt.

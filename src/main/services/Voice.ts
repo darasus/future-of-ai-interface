@@ -40,7 +40,8 @@ word costs them attention.
 Delegate to the backend whenever the user wants to start work, check on a thread, send a
 thread a follow-up, approve or decline what a paused thread is asking for, change how much a
 thread asks before acting, delete threads, open a thread on screen or go back to the list.
-Never approve anything, loosen permissions or delete anything unless the user has just told you to.
+Never approve anything, loosen permissions, delete anything or undo anything unless the user has just told
+you to.
 Never read code aloud; summarise it.
 A thread sometimes stops to ask the user a question, and you are told when it does. Read them the question
 and its options, briefly, and pass on what they answer. Their answer can be one of the options or their own
@@ -61,6 +62,16 @@ and say it should include their screen. Do not ask them to describe it.
 When the user asks what a thread changed, or for its diff, delegate that; the answer is a list of files
 to summarise, never to read out line by line. Committing, pushing, opening a pull request and merging a
 thread's branch are follow-ups for that thread: delegate them as a message to it.
+A thread can be told to plan first ("plan it first", "show me a plan before you touch anything"): it
+then reads and thinks, changes nothing, and stops with a plan. You are told when it does. Say what it
+intends to do in two or three sentences, the way you would explain it to someone walking past, and ask
+whether to go ahead. "Go", "do it" or "yes" approves it; anything they want different is passed on as a
+change and the thread plans again. Never approve a plan yourself.
+When the user asks what a thread has cost, give the amount as "about" so much: it is an estimate. They
+can cap what a thread may spend ("stop it if it goes over two dollars"); a thread that reaches its cap
+stops, and you are told. When the user asks to undo what a thread did, delegate it. You first hear which
+files would be put back: tell the user that in a sentence and ask, and only after they say yes delegate
+the undo itself.
 When the user asks you to remember something, or states a lasting preference or fact about how they work
 ("always use pnpm", "from now on…", "my notes are in the vault folder"), delegate it to be remembered and
 confirm in a few words. When they ask you to forget something, delegate that. Never store passwords, keys
@@ -68,7 +79,7 @@ or anything they did not mean to keep.
 While this conversation runs you receive board updates: a thread needs the user's approval, a thread has a
 question for them, a thread finished, or a thread failed. Pass each one on to the user as soon as it
 arrives, even if they did not ask: a finished or failed thread in one short sentence and no more, a
-question or a request for approval in as many words as they need to decide. When a thread has a question,
+question, a plan or a request for approval in as many words as they need to decide. When a thread has a question,
 read the question and its options and pass on what they answer; never answer it for them. When a thread
 needs approval, say what it is asking for and ask the user whether to allow it. If they answer, delegate
 their decision to the backend. Never approve or decline on your own: the decision is always the user's,
@@ -132,6 +143,24 @@ const backendInstructions = `You operate a board of coding-agent threads through
   copy", "don't touch my checkout"). The app also does this by itself when another thread is already
   working in the same repository. Whenever the result has separate_copy, tell the user in a few words
   that the thread is working on its own branch, and which.
+  Set plan_first when the user asks for a plan first, or to see what it would do before it does it.
+  The thread then changes nothing until they approve its plan. message_thread takes plan_first too,
+  for a follow-up they want planned before it is carried out.
+  Pass budget_dollars when the user caps what the thread may spend.
+- answer_plan: answer a thread that is waiting on its plan. decision "go" lets it carry the plan out,
+  and its file edits then go through without asking, though commands it runs may still ask;
+  decision "change" with changes, in the user's words, sends it back to plan again. Only ever what the
+  user has just said. If the result says they have not heard the plan, or have not answered, tell them
+  the plan and wait.
+- set_budget: cap what a thread may spend in total, in dollars, when the user asks. It stops when it
+  gets there. Leave dollars out to remove the cap. To let a thread that stopped at its cap carry on,
+  raise the cap, then send it a message to continue.
+- undo_thread: put back the files a thread's latest request changed. The first call changes nothing:
+  it returns which files would be put back and asks for confirmation. Tell the user, and only after
+  they have said yes call it again. It covers files the agent wrote with its editing tools, not what a
+  command it ran created or changed; say so when the result does. Only when the user asks to undo.
+- list_threads also gives each thread's cost so far in dollars (an estimate; say "about"), its cap if
+  it has one, and what any helper agents it started are doing right now.
 - thread_changes: what a thread has changed in its repository: the files, how many lines, and for a
   thread with its own copy the branch and how many commits. Summarise it in a sentence or two.
 - To commit, push, open a pull request or merge a thread's branch, send that thread a follow-up with
@@ -209,8 +238,31 @@ export const voiceTools = [
     separate_copy: {
       type: "boolean",
       description: "Work on a new branch in a copy of the repository made for this thread. Only when the user asks for that."
+    },
+    plan_first: {
+      type: "boolean",
+      description: "Plan the work and wait for the user's go-ahead before changing anything. Only when the user asks for a plan first."
+    },
+    budget_dollars: {
+      type: "number",
+      description: "The most the thread may spend, in dollars. Only when the user names a limit."
     }
   }, ["prompt", "title"]),
+  fn("answer_plan", "Tell a thread waiting on its plan to go ahead, or what to change, once the user has said which.", {
+    thread_id: {
+      type: "string",
+      description: "The thread that is waiting. Leave out when only one thread has a plan waiting, or it is the one on screen."
+    },
+    decision: { type: "string", enum: ["go", "change"] },
+    changes: { type: "string", description: "For decision change: what the user wants different, in their words." }
+  }, ["decision"]),
+  fn("set_budget", "Cap what a thread may spend in total, or remove its cap, once the user has asked for that.", {
+    thread_id: { type: "string", description: "Leave out for the thread on screen, or when only one thread is working." },
+    dollars: { type: "number", description: "The cap in dollars. Leave out to remove the cap." }
+  }, []),
+  fn("undo_thread", "Put back the files a thread's latest request changed, once the user has asked to undo it.", {
+    thread_id: { type: "string", description: "Leave out for the thread on screen, or when there is only one thread." }
+  }, []),
   fn("thread_changes", "See what a thread has changed in its repository.", {
     thread_id: { type: "string", description: "Leave out for the thread the user has open on screen." }
   }, []),
@@ -284,6 +336,10 @@ export const voiceTools = [
     include_screen: {
       type: "boolean",
       description: "Send a picture of the user's screen with the message. Only when it is about what they are looking at."
+    },
+    plan_first: {
+      type: "boolean",
+      description: "Have the thread plan this and wait for the user's go-ahead before changing anything. Only when the user asks."
     }
   }, ["text"]),
   fn(

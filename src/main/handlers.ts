@@ -22,8 +22,13 @@ export const handlers: Handlers = {
   "threads.list": () => Threads.use((threads) => threads.list),
   "threads.get": ({ id }) => Threads.use((threads) => threads.get(id)),
   "threads.create": (input) => Threads.use((threads) => threads.create(input)),
-  "threads.send": ({ id, screenshot, source, text }) =>
-    Threads.use((threads) => threads.send(id, text, source, screenshot === true)),
+  "threads.send": ({ id, planFirst, screenshot, source, text }) =>
+    Threads.use((threads) => threads.send(id, text, source, screenshot === true, planFirst === true)),
+  "threads.answerPlan": ({ changes, id, planId, source }) =>
+    Threads.use((threads) => threads.answerPlan(id, planId, changes, source ?? "typed")),
+  "threads.setBudget": ({ budgetUsd, id, source }) =>
+    Threads.use((threads) => threads.setBudget(id, budgetUsd, source ?? "typed")),
+  "threads.undo": ({ dryRun, id, source }) => Threads.use((threads) => threads.undo(id, dryRun, source ?? "typed")),
   "threads.changes": ({ id }) => Threads.use((threads) => threads.changes(id)),
   "threads.stop": ({ id }) => Threads.use((threads) => threads.stop(id)),
   "threads.delete": ({ id }) => Threads.use((threads) => threads.remove(id)),

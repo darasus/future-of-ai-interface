@@ -1,5 +1,5 @@
 import type { PermissionResult, PermissionUpdate, SDKMessage } from "@anthropic-ai/claude-agent-sdk"
-import { Context, Effect, Layer, Predicate, Schema, Stream } from "effect"
+import { Context, Effect, Layer, Option, Predicate, Schema, Stream } from "effect"
 import { app } from "electron"
 import { randomUUID } from "node:crypto"
 import * as fs from "node:fs/promises"
@@ -15,6 +15,7 @@ import {
   type Thread,
   type ThreadChanges,
   type ThreadSummary,
+  type ThreadUndo,
   type Todo,
   type Worktree
 } from "../../shared/domain.ts"
@@ -67,6 +68,27 @@ interface Live {
   readonly writes: Map<string, { readonly path: string; readonly kind: Artifact["kind"] }>
   /** Tasks a running TaskCreate call will add, by tool-use id. */
   readonly creates: Map<string, { readonly content: string; readonly activeForm: string }>
+  /**
+   * Plans the agent is waiting on, by item id. `null` means go ahead, a string
+   * is what the user wants changed, and `undefined` means nobody answered.
+   */
+  readonly plans: Map<string, (changes: string | null | undefined) => void>
+  /**
+   * The mode a thread that is planning goes to once its plan is approved. A
+   * thread that asked before every step comes back accepting edits: saying
+   * "go ahead" to a plan is saying yes to the edits in it. Commands still ask.
+   */
+  afterPlan: PermissionMode
+  /** What the thread had spent before the session now running. A session only counts its own spending. */
+  costBase: number
+  /** True while the thread is being stopped because it reached its spending limit. */
+  overBudget: boolean
+  /** True when a session stopped at a limit that has since been raised, so the work carries on. */
+  carryOn: boolean
+  /** The helper agents now at work, by task id: what each was asked and what it last said it was doing. */
+  readonly helpers: Map<string, { readonly description: string; summary: string }>
+  /** What the agent has to be told with the next message: that its changes were undone. */
+  undoNote: string | null
 }
 
 const MAX_TOOL_TEXT = 6_000
@@ -143,6 +165,22 @@ const TASK_TOOLS = new Set(["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList",
 
 /** The tool an agent asks the user a question with. It is shown as a question, not as a tool call. */
 const QUESTION_TOOL = "AskUserQuestion"
+
+/** The tool an agent that was asked to plan first presents its plan with. It is shown as a plan. */
+const PLAN_TOOL = "ExitPlanMode"
+
+/** Where Claude Code keeps the plans it writes. They are its notes, not the thread's work. */
+const PLANS_FOLDER = path.join(os.homedir(), ".claude", "plans") + path.sep
+
+/** An amount of money as it is written: $2, $2.50, $0.04. */
+const money = (usd: number) => {
+  const text = usd.toFixed(2)
+  return `$${text.endsWith(".00") ? text.slice(0, -3) : text}`
+}
+
+/** Claude Code's own wording for a declined step, which the agent takes as the user's and not as an error. */
+const DECLINED = "The user doesn't want to proceed with this tool use. The tool use was rejected. " +
+  "To tell you how to proceed, the user said:\n"
 
 /** The questions in an AskUserQuestion call, keeping only what is well formed. */
 const questionsOf = (input: Record<string, unknown>): Array<Question> =>
@@ -278,11 +316,12 @@ const titleOf = (prompt: string, given: string | undefined) => {
   return oneLine(tidy, MAX_TITLE) || oneLine(prompt, 72) || "New thread"
 }
 
-const summaryOf = (thread: MutableThread): ThreadSummary => {
+const summaryOf = (thread: MutableThread, helpers: ReadonlyArray<string> = []): ThreadSummary => {
   let preview = ""
   let activity = ""
   let pendingPermissions = 0
   let pendingQuestions = 0
+  let pendingPlans = 0
   let messages = 0
   for (const item of thread.items) {
     if (item._tag === "Assistant" || item._tag === "User") {
@@ -291,15 +330,22 @@ const summaryOf = (thread: MutableThread): ThreadSummary => {
     }
     if (item._tag === "Permission" && item.status === "pending") pendingPermissions++
     if (item._tag === "Question" && item.status === "pending") pendingQuestions++
+    if (item._tag === "Plan" && item.status === "pending") pendingPlans++
   }
   if (thread.status === "waiting") {
-    activity = pendingQuestions > 0 ? "Has a question for you" : "Needs your approval"
+    activity = pendingQuestions > 0
+      ? "Has a question for you"
+      : pendingPlans > 0
+      ? "Has a plan for you"
+      : "Needs your approval"
   } else if (thread.status === "running") {
     const last = thread.items.at(-1)
     const current = thread.todos.find((todo) => todo.status === "in_progress")
     // What the agent says it is doing beats the name of the tool it is using.
     activity = current !== undefined
       ? current.activeForm
+      : helpers.length > 0
+      ? helpers[0]!
       : last?._tag === "Tool" && last.status === "running"
       ? `${last.name} ${last.summary}`.trim()
       : last?._tag === "Assistant" && last.streaming
@@ -309,7 +355,16 @@ const summaryOf = (thread: MutableThread): ThreadSummary => {
   const { items: _items, ...rest } = thread
   // The board shows plain text, so the common Markdown marks are dropped.
   const plain = preview.replace(/[`*_#>]+/g, "").replace(/\s+/g, " ")
-  return { ...rest, preview: oneLine(plain, 220), activity, pendingPermissions, pendingQuestions, messages }
+  return {
+    ...rest,
+    preview: oneLine(plain, 220),
+    activity,
+    pendingPermissions,
+    pendingQuestions,
+    pendingPlans,
+    helpers,
+    messages
+  }
 }
 
 export class Threads extends Context.Service<Threads, {
@@ -324,9 +379,29 @@ export class Threads extends Context.Service<Threads, {
     readonly source: InputSource
     readonly screenshot?: boolean
     readonly separate?: boolean
+    readonly planFirst?: boolean
+    readonly budgetUsd?: number
   }): Effect.Effect<ThreadSummary, ThreadError>
-  /** Sends a thread a message, with a picture of the screen when `screenshot` is set. */
-  send(id: string, text: string, source: InputSource, screenshot?: boolean): Effect.Effect<void, ThreadError>
+  /**
+   * Sends a thread a message, with a picture of the screen when `screenshot`
+   * is set. With `planFirst` it plans the work and waits to be told to go ahead.
+   */
+  send(
+    id: string,
+    text: string,
+    source: InputSource,
+    screenshot?: boolean,
+    planFirst?: boolean
+  ): Effect.Effect<void, ThreadError>
+  /** Tells a thread waiting on its plan to go ahead (`null`) or what to change about it. */
+  answerPlan(id: string, planId: string, changes: string | null, source: InputSource): Effect.Effect<void>
+  /** Sets the most a thread may spend, in dollars, or `null` for no limit. */
+  setBudget(id: string, budgetUsd: number | null, source: InputSource): Effect.Effect<void>
+  /**
+   * Puts back the files the thread's latest request changed, or with `dryRun`
+   * only says what that would be. `null` when there is no such thread.
+   */
+  undo(id: string, dryRun: boolean, source: InputSource): Effect.Effect<ThreadUndo | null>
   /** What a thread has changed in its repository, or `null` when there is no such thread. */
   changes(id: string): Effect.Effect<ThreadChanges | null>
   stop(id: string): Effect.Effect<void>
@@ -371,7 +446,14 @@ export class Threads extends Context.Service<Threads, {
             pending: new Map(),
             questions: new Map(),
             writes: new Map(),
-            creates: new Map()
+            creates: new Map(),
+            plans: new Map(),
+            afterPlan: "acceptEdits",
+            costBase: 0,
+            overBudget: false,
+            carryOn: false,
+            helpers: new Map(),
+            undoNote: null
           }
           lives.set(id, live)
         }
@@ -385,8 +467,16 @@ export class Threads extends Context.Service<Threads, {
         summariesDirty = true
       }
 
+      /** What a thread's helper agents are doing, one line each. */
+      const helperLines = (id: string) =>
+        [...(lives.get(id)?.helpers.values() ?? [])].map((helper) =>
+          helper.summary === "" ? helper.description : `${helper.description}: ${helper.summary}`
+        )
+
+      const summarize = (thread: MutableThread) => summaryOf(thread, helperLines(thread.id))
+
       const summaries = () =>
-        [...threads.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(summaryOf)
+        [...threads.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(summarize)
 
       const snapshot = (thread: MutableThread): Thread => ({
         ...thread,
@@ -418,6 +508,7 @@ export class Threads extends Context.Service<Threads, {
           if (item._tag === "Tool" && item.status === "running") item.status = "error"
           if (item._tag === "Permission" && item.status === "pending") item.status = "denied"
           if (item._tag === "Question" && item.status === "pending") item.status = "unanswered"
+          if (item._tag === "Plan" && item.status === "pending") item.status = "dropped"
         }
         // Threads saved before task lists lived in the conversation have one
         // loose list. It belongs to their latest turn.
@@ -502,16 +593,33 @@ export class Threads extends Context.Service<Threads, {
         })
       }
 
+      const limitReached = (thread: MutableThread) =>
+        `Stopped at its spending limit of ${money(thread.budgetUsd ?? 0)}, having spent about ` +
+        `${money(thread.stats.costUsd)}. Raise the limit to let it continue.`
+
       const handle = (thread: MutableThread, live: Live, message: SDKMessage) => {
         switch (message.type) {
           case "system": {
-            if (message.subtype !== "init") return
-            thread.sessionId = message.session_id
-            setAccount({
-              state: message.apiKeySource === "none" ? "subscription" : "apiKey",
-              detail: message.apiKeySource === "none" ? account.detail : message.apiKeySource,
-              claudeVersion: message.claude_code_version
-            })
+            if (message.subtype === "init") {
+              thread.sessionId = message.session_id
+              setAccount({
+                state: message.apiKeySource === "none" ? "subscription" : "apiKey",
+                detail: message.apiKeySource === "none" ? account.detail : message.apiKeySource,
+                claudeVersion: message.claude_code_version
+              })
+            } else if (message.subtype === "task_started") {
+              // Only the agents it hands work to: a shell left running is not a helper.
+              if (message.task_type !== undefined && message.task_type !== "local_agent") return
+              live.helpers.set(message.task_id, { description: oneLine(message.description, 80), summary: "" })
+            } else if (message.subtype === "task_progress") {
+              const helper = live.helpers.get(message.task_id)
+              if (helper === undefined || message.summary === undefined || message.summary === helper.summary) return
+              helper.summary = oneLine(message.summary, 120)
+            } else if (message.subtype === "task_notification") {
+              if (!live.helpers.delete(message.task_id)) return
+            } else {
+              return
+            }
             break
           }
           case "stream_event": {
@@ -553,7 +661,7 @@ export class Threads extends Context.Service<Threads, {
                 }
               } else if (block.type === "tool_use") {
                 const input = Predicate.isObject(block.input) ? block.input as Record<string, unknown> : {}
-                if (block.name === QUESTION_TOOL) continue
+                if (block.name === QUESTION_TOOL || block.name === PLAN_TOOL) continue
                 if (TASK_TOOLS.has(block.name)) {
                   applyTaskTool(thread, live, block.id, block.name, input)
                   continue
@@ -570,7 +678,9 @@ export class Threads extends Context.Service<Threads, {
                 })
                 const kind = WRITE_TOOLS[block.name]
                 const file = stringField(input, "file_path", "notebook_path")
-                if (kind !== undefined && file !== null) live.writes.set(block.id, { path: file, kind })
+                if (kind !== undefined && file !== null && !path.resolve(thread.cwd, file).startsWith(PLANS_FOLDER)) {
+                  live.writes.set(block.id, { path: file, kind })
+                }
               }
             }
             if (message.error !== undefined) {
@@ -621,18 +731,33 @@ export class Threads extends Context.Service<Threads, {
           case "result": {
             finishStreaming(thread, live)
             thread.stats.turns += 1
-            thread.stats.costUsd = message.total_cost_usd
+            // A session counts what it spent itself; the thread's total adds what came before.
+            thread.stats.costUsd = live.costBase + message.total_cost_usd
             thread.stats.durationMs += message.duration_ms
             const queued = (message.queued_turn_count ?? 0) + (live.session?.input.pending ?? 0)
-            if (message.subtype !== "success" && !live.stopping) {
+            const atLimit = live.overBudget || message.subtype === "error_max_budget_usd"
+            if (atLimit && (thread.budgetUsd === null || thread.stats.costUsd < thread.budgetUsd)) {
+              // The limit it stopped at was raised or lifted while it worked.
+              live.carryOn = !live.stopping || live.overBudget
+            } else if (atLimit) {
+              notice(thread, "error", limitReached(thread))
+            } else if (message.subtype !== "success" && !live.stopping) {
               const reason = message.errors.join(" ").trim()
               notice(thread, "error", reason === "" ? `The turn ended early (${message.subtype}).` : reason)
+            } else if (live.stopping) {
+              notice(thread, "info", "Stopped.")
             }
-            if (live.stopping) notice(thread, "info", "Stopped.")
-            if (queued > 0 && !live.stopping) {
+            live.overBudget = false
+            if (queued > 0 && !live.stopping && !atLimit) {
               thread.status = "running"
             } else {
-              thread.status = message.subtype === "success" || live.stopping ? "done" : "error"
+              thread.status = live.carryOn
+                ? "running"
+                : atLimit
+                ? "error"
+                : message.subtype === "success" || live.stopping
+                ? "done"
+                : "error"
               live.stopping = false
               // Nothing more to say: let the Claude Code process exit. The next
               // message resumes the session by id.
@@ -651,14 +776,65 @@ export class Threads extends Context.Service<Threads, {
       // ---------------------------------------------------------------------
 
       const settlePending = (thread: MutableThread, live: Live) => {
-        if (live.pending.size === 0 && live.questions.size === 0 && thread.status === "waiting") thread.status = "running"
+        if (
+          live.pending.size === 0 && live.questions.size === 0 && live.plans.size === 0 && thread.status === "waiting"
+        ) thread.status = "running"
       }
 
       /** Ends every wait a thread is in: requests are declined, questions go unanswered. */
       const releaseWaiting = (live: Live) => {
         for (const decide of [...live.pending.values()]) decide("deny")
         for (const answer of [...live.questions.values()]) answer(null)
+        for (const answer of [...live.plans.values()]) answer(undefined)
       }
+
+      /**
+       * The agent presenting its plan. A thread asked to plan first has changed
+       * nothing so far and waits here, in any permission mode, until the user
+       * says to go ahead or asks for something different. Going ahead puts it
+       * in the mode it would have had without the planning.
+       */
+      const askPlan = (
+        thread: MutableThread,
+        live: Live,
+        input: Record<string, unknown>,
+        options: { signal: AbortSignal; toolUseID: string }
+      ): Promise<PermissionResult> =>
+        new Promise((resolve) => {
+          const plan = stringField(input, "plan")
+          if (plan === null) {
+            resolve({ behavior: "deny", message: "The plan could not be read. Present it again with its text." })
+            return
+          }
+          const id = `plan-${options.toolUseID}`
+          thread.items.push({ _tag: "Plan", id, plan: clip(plan, 20_000), status: "pending", changes: "", at: Date.now() })
+          thread.status = "waiting"
+          const answer = (changes: string | null | undefined) => {
+            if (!live.plans.delete(id)) return
+            const item = thread.items.findLast((item) => item.id === id)
+            if (item?._tag === "Plan") {
+              item.status = changes === undefined ? "dropped" : changes === null ? "approved" : "changed"
+              item.changes = changes ?? ""
+            }
+            if (changes === null && thread.permissionMode === "plan") thread.permissionMode = live.afterPlan
+            settlePending(thread, live)
+            touch(thread)
+            resolve(
+              changes === null
+                ? {
+                  behavior: "allow",
+                  updatedInput: input,
+                  updatedPermissions: [{ type: "setMode", mode: sdkMode(thread.permissionMode), destination: "session" }]
+                }
+                : changes === undefined
+                ? { behavior: "deny", message: "The user did not answer. Stop here and do not start on the work." }
+                : { behavior: "deny", message: `${DECLINED}${changes}\nRevise the plan to match and present it again.` }
+            )
+          }
+          live.plans.set(id, answer)
+          options.signal.addEventListener("abort", () => answer(undefined), { once: true })
+          touch(thread)
+        })
 
       /**
        * The agent asking the user something. The question goes into the
@@ -713,7 +889,11 @@ export class Threads extends Context.Service<Threads, {
         input: Record<string, unknown>,
         options: { signal: AbortSignal; suggestions?: Array<PermissionUpdate>; toolUseID: string }
       ): Promise<PermissionResult> =>
-        toolName === QUESTION_TOOL ? askQuestion(thread, live, input, options) : new Promise((resolve) => {
+        toolName === QUESTION_TOOL
+          ? askQuestion(thread, live, input, options)
+          : toolName === PLAN_TOOL
+          ? askPlan(thread, live, input, options)
+          : new Promise((resolve) => {
           // With permissions bypassed the answer is always yes, and the tool
           // call itself is the record of what ran.
           if (thread.permissionMode === "bypassPermissions") {
@@ -770,7 +950,7 @@ export class Threads extends Context.Service<Threads, {
               thread.status = "error"
             })
           ),
-          Effect.ensuring(Effect.sync(() => {
+          Effect.ensuring(Effect.gen(function*() {
             // A follow-up can start the next session while this one is still
             // on its way out. What is running and waiting then belongs to the
             // new one, and is not this session's to clear.
@@ -780,17 +960,78 @@ export class Threads extends Context.Service<Threads, {
             if (replaced) return
             releaseWaiting(live)
             finishStreaming(thread, live)
+            live.helpers.clear()
             for (const item of thread.items) {
               if (item._tag === "Tool" && item.status === "running") item.status = "error"
             }
-            if (thread.status === "running" || thread.status === "waiting") thread.status = "done"
+            const carryOn = live.carryOn && threads.has(thread.id)
+            live.carryOn = false
             live.stopping = false
+            if (carryOn) {
+              // It stopped at a limit that no longer holds: it picks up where it was.
+              thread.status = "running"
+              touch(thread)
+              yield* start(thread, "Carry on from where you stopped.", null, null)
+              return
+            }
+            if (thread.status === "running" || thread.status === "waiting") thread.status = "done"
             if (threads.has(thread.id)) touch(thread)
           }))
         )
       })
 
-      const start = Effect.fnUntraced(function*(thread: MutableThread, text: string, shot: Shot | null) {
+      /**
+       * Keeps a thread's cost current while a session runs, and keeps the
+       * thread to its spending limit when it has one. The agent reports what a
+       * turn cost only when the turn ends, so the running total is asked for
+       * every few seconds, and the thread is stopped once it reaches the
+       * limit. The limit given to the session itself is the backstop; this is
+       * what makes a limit set or lowered mid-turn hold.
+       */
+      const watchSpending = Effect.fnUntraced(function*(thread: MutableThread, live: Live, session: AgentSession) {
+        while (live.session === session) {
+          yield* Effect.sleep("6 seconds")
+          if (live.session !== session || live.stopping || thread.status !== "running") continue
+          const usage = yield* Effect.tryPromise(() =>
+            session.query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+          ).pipe(Effect.timeout("5 seconds"), Effect.option)
+          if (Option.isNone(usage) || live.session !== session || live.stopping) continue
+          const spent = live.costBase + usage.value.session.total_cost_usd
+          if (spent > thread.stats.costUsd) {
+            thread.stats.costUsd = spent
+            touch(thread)
+          }
+          if (thread.budgetUsd !== null && spent >= thread.budgetUsd) {
+            live.overBudget = true
+            yield* interrupt(thread, live, session)
+          }
+        }
+      })
+
+      /** Stops the turn a session is on. Whatever it was waiting for is let go of first. */
+      const interrupt = Effect.fnUntraced(function*(thread: MutableThread, live: Live, session: AgentSession) {
+        live.stopping = true
+        releaseWaiting(live)
+        live.interrupted = session
+        yield* Effect.tryPromise(() => session.query.interrupt()).pipe(
+          Effect.timeout("3 seconds"),
+          // An agent that does not answer the interrupt is closed outright.
+          Effect.catch(() => Effect.sync(() => session.query.close()))
+        )
+        touch(thread)
+      })
+
+      /**
+       * Starts a session for a thread and gives it its first message. `itemId`
+       * is that message's id in the transcript, which is also the point its
+       * file changes can be undone to; `null` for a message nobody sees.
+       */
+      const start: (
+        thread: MutableThread,
+        text: string,
+        shot: Shot | null,
+        itemId: string | null
+      ) => Effect.Effect<void> = Effect.fnUntraced(function*(thread, text, shot, itemId) {
         const live = liveOf(thread.id)
         const { preferSubscription } = yield* settings.get
         const notes = yield* memory.list
@@ -802,20 +1043,32 @@ export class Threads extends Context.Service<Threads, {
           preferSubscription,
           canUseTool: askPermission(thread, live),
           briefing: [standingInstructions(notes.map((note) => note.text)), worktreeBriefing(thread.worktree)]
-            .filter((part) => part !== "").join("\n\n")
+            .filter((part) => part !== "").join("\n\n"),
+          // What is left of the thread's limit: a session only counts its own spending.
+          budgetUsd: thread.budgetUsd === null ? null : Math.max(0.01, thread.budgetUsd - thread.stats.costUsd)
         })
         live.session = session
         live.stopping = false
-        session.input.push(text, shot)
+        live.overBudget = false
+        live.costBase = thread.stats.costUsd
+        session.input.push(text, shot, itemId)
         yield* Effect.forkIn(run(thread, live, session), scope)
+        yield* Effect.forkIn(watchSpending(thread, live, session), scope)
       })
 
       /** Puts a message in a thread's transcript and hands it to the agent. */
       const post = Effect.fnUntraced(function*(thread: MutableThread, text: string, source: InputSource, shot: Shot | null) {
         const live = liveOf(thread.id)
+        if (thread.budgetUsd !== null && thread.stats.costUsd >= thread.budgetUsd) {
+          return yield* new ThreadError({
+            message: `It has reached its spending limit of ${money(thread.budgetUsd)}, having spent about ` +
+              `${money(thread.stats.costUsd)}. Raise the limit before sending it more work.`
+          })
+        }
+        const itemId = randomUUID()
         thread.items.push({
           _tag: "User",
-          id: randomUUID(),
+          id: itemId,
           text,
           source,
           ...(shot === null ? {} : { screenshot: true }),
@@ -823,22 +1076,47 @@ export class Threads extends Context.Service<Threads, {
         })
         thread.status = "running"
         touch(thread)
-        const told = shot === null ? text : text + SCREEN_NOTE
+        // The agent still remembers work that has since been undone, so it is told.
+        const told = (live.undoNote === null ? "" : `${live.undoNote}\n\n`) + text + (shot === null ? "" : SCREEN_NOTE)
+        live.undoNote = null
         // A session that has finished its turn has closed its input and is on
         // its way out. A message pushed to it would never be read, so the
         // follow-up starts the next session instead.
         if (live.session && !live.stopping && !live.session.input.closed) {
-          live.session.input.push(told, shot)
+          live.session.input.push(told, shot, itemId)
         } else {
-          yield* start(thread, told, shot)
+          yield* start(thread, told, shot, itemId)
         }
       })
 
-      const send = Effect.fn("Threads.send")(function*(id: string, text: string, source: InputSource, screenshot = false) {
+      /**
+       * Puts a thread into planning: it reads and thinks, changes nothing, and
+       * presents a plan to be approved. The mode it was in is where it goes
+       * back to once the plan is approved.
+       */
+      const planFirst = Effect.fnUntraced(function*(thread: MutableThread) {
+        if (thread.permissionMode === "plan") return
+        const live = liveOf(thread.id)
+        live.afterPlan = thread.permissionMode === "default" ? "acceptEdits" : thread.permissionMode
+        thread.permissionMode = "plan"
+        const session = live.session
+        if (session && !session.input.closed) {
+          yield* Effect.tryPromise(() => session.query.setPermissionMode("plan")).pipe(Effect.ignore)
+        }
+      })
+
+      const send = Effect.fn("Threads.send")(function*(
+        id: string,
+        text: string,
+        source: InputSource,
+        screenshot = false,
+        plan = false
+      ) {
         const thread = threads.get(id)
         if (!thread || text.trim() === "") return
         // Taken first: a message that was to show the screen is not sent without it.
         const shot = screenshot ? yield* shoot : null
+        if (plan) yield* planFirst(thread)
         yield* post(thread, text, source, shot)
       })
 
@@ -855,7 +1133,8 @@ export class Threads extends Context.Service<Threads, {
           resume: null,
           preferSubscription,
           canUseTool: () => Promise.resolve({ behavior: "deny", message: "Not available." }),
-          briefing: ""
+          briefing: "",
+          budgetUsd: null
         })
         const info = yield* Effect.tryPromise(() => probe.query.accountInfo()).pipe(
           Effect.timeout("20 seconds"),
@@ -937,11 +1216,13 @@ export class Threads extends Context.Service<Threads, {
             createdAt: now,
             updatedAt: now,
             stats: { turns: 0, costUsd: 0, durationMs: 0 },
+            budgetUsd: input.budgetUsd !== undefined && input.budgetUsd > 0 ? input.budgetUsd : null,
             artifacts: [],
             todos: [],
             items: []
           }
           threads.set(thread.id, thread)
+          if (input.planFirst === true) yield* planFirst(thread)
           if (worktree !== null && repo !== null) {
             notice(
               thread,
@@ -952,7 +1233,7 @@ export class Threads extends Context.Service<Threads, {
             )
           }
           yield* post(thread, input.prompt, input.source, shot)
-          return summaryOf(thread)
+          return summarize(thread)
         }),
         send,
         stop: (id) =>
@@ -960,16 +1241,7 @@ export class Threads extends Context.Service<Threads, {
             const thread = threads.get(id)
             const live = lives.get(id)
             if (!thread || !live?.session) return
-            live.stopping = true
-            releaseWaiting(live)
-            const session = live.session
-            live.interrupted = session
-            yield* Effect.tryPromise(() => session.query.interrupt()).pipe(
-              Effect.timeout("3 seconds"),
-              // An agent that does not answer the interrupt is closed outright.
-              Effect.catch(() => Effect.sync(() => session.query.close()))
-            )
-            touch(thread)
+            yield* interrupt(thread, live, live.session)
           }),
         remove: (id) =>
           Effect.gen(function*() {
@@ -1031,6 +1303,119 @@ export class Threads extends Context.Service<Threads, {
         answerQuestion: (id, questionId, answers) =>
           Effect.sync(() => {
             lives.get(id)?.questions.get(questionId)?.(answers)
+          }),
+        answerPlan: (id, planId, changes, source) =>
+          Effect.sync(() => {
+            const thread = threads.get(id)
+            const answer = lives.get(id)?.plans.get(planId)
+            if (!thread || !answer) return
+            const said = changes === null ? null : changes.trim()
+            const how = source === "voice" ? " by voice" : ""
+            const live = lives.get(id)
+            notice(
+              thread,
+              "info",
+              said !== null && said !== ""
+                ? `Changes to the plan asked for${how}: ${oneLine(said, 160)}`
+                : `Plan approved${how}.` +
+                  (thread.permissionMode === "plan" && live?.afterPlan === "acceptEdits"
+                    ? " Its file edits now go through without asking; commands still ask."
+                    : "")
+            )
+            answer(said === "" ? null : said)
+          }),
+        setBudget: (id, budgetUsd, source) =>
+          Effect.sync(() => {
+            const thread = threads.get(id)
+            if (!thread) return
+            const next = budgetUsd !== null && budgetUsd > 0 ? budgetUsd : null
+            if (next === thread.budgetUsd) return
+            thread.budgetUsd = next
+            const how = source === "voice" ? " by voice" : ""
+            notice(thread, "info", next === null ? `Spending limit removed${how}.` : `Spending limit set to ${money(next)}${how}.`)
+            touch(thread)
+          }),
+        undo: (id, dryRun, source) =>
+          Effect.gen(function*() {
+            const thread = threads.get(id)
+            if (!thread) return null
+            const target = thread.items.findLast((item): item is Extract<MutableItem, { _tag: "User" }> =>
+              item._tag === "User" && item.undone !== true
+            )
+            const answer = (possible: boolean, reason: string, rest?: Partial<ThreadUndo>): ThreadUndo => ({
+              possible,
+              reason,
+              done: false,
+              request: oneLine(target?.text ?? "", 120),
+              files: [],
+              added: 0,
+              deleted: 0,
+              ...rest
+            })
+            if (target === undefined) return answer(false, "There is nothing left to undo in this thread.")
+            if (thread.status === "running" || thread.status === "waiting") {
+              return answer(false, "It is still working. Stop it first, then undo.")
+            }
+            if (thread.sessionId === null) return answer(false, "It has not done anything yet.")
+            const live = liveOf(id)
+            // Files are put back by the agent's own program, which has the backups.
+            // Between turns none is running, so one is opened on the same session.
+            const running = live.session !== null && !live.session.input.closed ? live.session : null
+            const { preferSubscription } = yield* settings.get
+            const session = running ?? openSession({
+              cwd: thread.cwd,
+              model: thread.model,
+              permissionMode: "plan",
+              resume: thread.sessionId,
+              preferSubscription,
+              canUseTool: () => Promise.resolve({ behavior: "deny", message: "Not available." }),
+              briefing: "",
+              budgetUsd: null
+            })
+            const rewind = (dry: boolean) =>
+              Effect.tryPromise(() => session.query.rewindFiles(target.id, { dryRun: dry })).pipe(
+                Effect.timeout("30 seconds"),
+                Effect.option
+              )
+            return yield* Effect.gen(function*() {
+              const would = yield* rewind(true)
+              if (Option.isNone(would)) return answer(false, "The thread's saved files could not be reached.")
+              if (!would.value.canRewind) {
+                return answer(
+                  false,
+                  "This request cannot be undone: " +
+                    (would.value.error ?? "no copy of the files was kept for it, as for work done before undo existed") + "."
+                )
+              }
+              // The agent's own notes for a plan go back too, but they are not the thread's work.
+              const files = (would.value.filesChanged ?? [])
+                .filter((file) => !path.resolve(thread.cwd, file).startsWith(PLANS_FOLDER))
+                .map((file) => path.relative(thread.cwd, file) || file)
+              const what = { files, added: would.value.insertions ?? 0, deleted: would.value.deletions ?? 0 }
+              if (files.length === 0) {
+                return answer(false, "That request changed no files with the agent's editing tools, so there is nothing to put back.")
+              }
+              if (dryRun) return answer(true, "", what)
+              const did = yield* rewind(false)
+              if (Option.isNone(did) || !did.value.canRewind) {
+                return answer(false, "The files could not be put back" + (Option.isSome(did) && did.value.error ? `: ${did.value.error}` : "") + ".")
+              }
+              target.undone = true
+              notice(
+                thread,
+                "info",
+                `Undone${source === "voice" ? " by voice" : ""}: ${files.length} ${files.length === 1 ? "file" : "files"} put back ` +
+                  `as ${files.length === 1 ? "it was" : "they were"} before “${oneLine(target.text, 60)}”.`
+              )
+              // Each undo is told: two in a row put back two requests' worth.
+              live.undoNote = (live.undoNote === null ? "" : `${live.undoNote}\n`) + `[At the user's request, the file changes you made for the request “${oneLine(target.text, 160)}” ` +
+                "were undone: those files are back as they were before it. Anything commands you ran created or changed " +
+                "was not undone. Do not redo that work unless asked.]"
+              touch(thread)
+              return answer(true, "", { ...what, done: true })
+            }).pipe(Effect.ensuring(Effect.sync(() => {
+              if (running === null) session.query.close()
+            })))
           }),
         artifact: (threadId, artifactId) =>
           Effect.sync(() => {

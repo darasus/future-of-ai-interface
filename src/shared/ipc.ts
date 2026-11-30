@@ -12,6 +12,7 @@ import {
   Thread,
   ThreadChanges,
   ThreadSummary,
+  ThreadUndo,
   UpdateMode,
   UpdateStatus
 } from "./domain.ts"
@@ -43,7 +44,11 @@ export const Rpcs = {
       /** Send a picture of the screen with the task. */
       screenshot: Schema.optionalKey(Schema.Boolean),
       /** Work in a copy of the repository made for this thread, whether or not anyone else is in it. */
-      separate: Schema.optionalKey(Schema.Boolean)
+      separate: Schema.optionalKey(Schema.Boolean),
+      /** Plan the work and wait to be told to go ahead before changing anything. */
+      planFirst: Schema.optionalKey(Schema.Boolean),
+      /** The most the thread may spend, in dollars. */
+      budgetUsd: Schema.optionalKey(Schema.Number)
     }),
     ThreadSummary
   ),
@@ -52,7 +57,9 @@ export const Rpcs = {
       id: Schema.String,
       text: Schema.String,
       source: InputSource,
-      screenshot: Schema.optionalKey(Schema.Boolean)
+      screenshot: Schema.optionalKey(Schema.Boolean),
+      /** Plan this piece of work and wait to be told to go ahead before changing anything. */
+      planFirst: Schema.optionalKey(Schema.Boolean)
     }),
     Schema.Void
   ),
@@ -76,6 +83,27 @@ export const Rpcs = {
       source: Schema.optionalKey(InputSource)
     }),
     Schema.Void
+  ),
+  /** Tells a thread waiting on its plan to go ahead, or what to change about it. */
+  "threads.answerPlan": rpc(
+    Schema.Struct({
+      id: Schema.String,
+      planId: Schema.String,
+      /** `null` to go ahead; otherwise what the user wants changed, in their words. */
+      changes: Schema.NullOr(Schema.String),
+      source: Schema.optionalKey(InputSource)
+    }),
+    Schema.Void
+  ),
+  /** Sets the most a thread may spend, in dollars, or `null` for no limit. */
+  "threads.setBudget": rpc(
+    Schema.Struct({ id: Schema.String, budgetUsd: Schema.NullOr(Schema.Number), source: Schema.optionalKey(InputSource) }),
+    Schema.Void
+  ),
+  /** Puts back the files a thread's latest request changed, or with `dryRun` says what that would be. */
+  "threads.undo": rpc(
+    Schema.Struct({ id: Schema.String, dryRun: Schema.Boolean, source: Schema.optionalKey(InputSource) }),
+    Schema.NullOr(ThreadUndo)
   ),
   "threads.answerQuestion": rpc(
     Schema.Struct({

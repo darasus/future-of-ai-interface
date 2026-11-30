@@ -3,7 +3,7 @@ import { Html } from "@effect/ui/html"
 import { Effect, Layer, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type Artifact, type Item, PREVIEW_SCHEME, type Thread } from "../../../shared/domain.ts"
-import { folderName, modelLabel } from "../format.ts"
+import { folderName, modelLabel, money } from "../format.ts"
 import { ReadArtifact, WatchThread } from "../queries.ts"
 import { Bridge } from "../services/Bridge.ts"
 import { Icon, toolIcon } from "./icons.ts"
@@ -170,6 +170,30 @@ const questionCard = (h: H, item: ItemOf<"Question">) =>
     )
 
 /**
+ * What a thread that was asked to plan first intends to do. While it waits
+ * the plan is laid out in full; afterwards it folds to a line that says what
+ * was decided, and opens to show the plan again.
+ */
+const planCard = (h: H, item: ItemOf<"Plan">) =>
+  item.status === "pending"
+    ? h.div.key(item.id).class("question is-pending plan").attr("role", "alert").children(
+      h.div.class("label").children("Plan"),
+      h.div.class("plan-text").children(Prose(h, item.plan)),
+      h.p.class("permission-hint").children(Icon(h, "mic"), "Say “go ahead”, or say what to change.")
+    )
+    : h.details.key(item.id).class("steps plan-done").children(
+      h.summary(
+        Icon(h, "chevron"),
+        item.status === "approved"
+          ? "Plan approved"
+          : item.status === "changed"
+          ? `Plan sent back: ${item.changes}`
+          : "Plan not answered"
+      ),
+      h.div.class("steps-body plan-text").children(Prose(h, item.plan))
+    )
+
+/**
  * One request and everything that came of it. The view shows what matters:
  * what was asked, what is being decided, and the answer. The steps in between
  * are counted and folded away.
@@ -181,6 +205,8 @@ interface Turn {
   readonly pending: ReadonlyArray<ItemOf<"Permission">>
   /** What the agent asked the user in this turn, answered or not. */
   readonly questions: ReadonlyArray<ItemOf<"Question">>
+  /** The plans the agent presented in this turn, each with what was decided. */
+  readonly plans: ReadonlyArray<ItemOf<"Plan">>
   /** The tasks the agent set itself for this request. */
   readonly tasks: ReadonlyArray<ItemOf<"Tasks">>
   readonly errors: ReadonlyArray<ItemOf<"Notice">>
@@ -201,7 +227,7 @@ const turnsOf = (items: ReadonlyArray<Item>): ReadonlyArray<Turn> => {
   return groups.map(({ rest, user }) => {
     // The reply is the text after the last piece of work. Earlier text is commentary.
     const lastWork = rest.findLastIndex((item) =>
-      item._tag === "Tool" || item._tag === "Permission" || item._tag === "Question"
+      item._tag === "Tool" || item._tag === "Permission" || item._tag === "Question" || item._tag === "Plan"
     )
     const reply = rest.findLast((item, index): item is ItemOf<"Assistant"> =>
       item._tag === "Assistant" && index > lastWork && item.text.trim() !== ""
@@ -214,11 +240,13 @@ const turnsOf = (items: ReadonlyArray<Item>): ReadonlyArray<Turn> => {
         item._tag === "Permission" && item.status === "pending"
       ),
       questions: rest.filter((item): item is ItemOf<"Question"> => item._tag === "Question"),
+      plans: rest.filter((item): item is ItemOf<"Plan"> => item._tag === "Plan"),
       tasks: rest.filter((item): item is ItemOf<"Tasks"> => item._tag === "Tasks" && item.todos.length > 0),
       errors: rest.filter((item): item is ItemOf<"Notice"> => item._tag === "Notice" && item.level === "error"),
       steps: rest.filter((item) =>
         item !== reply &&
         item._tag !== "Question" &&
+        item._tag !== "Plan" &&
         item._tag !== "Tasks" &&
         !(item._tag === "Permission" && item.status === "pending") &&
         !(item._tag === "Notice" && item.level === "error") &&
@@ -256,6 +284,7 @@ const stepView = (h: H, item: Item) => {
       return h.p.key(item.id).class("step-note is-notice").children(item.text)
     case "User":
     case "Question":
+    case "Plan":
     case "Tasks":
       return null
   }
@@ -312,7 +341,8 @@ const turnView = (h: H, turn: Turn, running: boolean) =>
   h.div.key(turn.key).class("turn-group").children(
     turn.user !== null && h.div.key(turn.user.id).class("asked").children(
       turn.user.text,
-      turn.user.screenshot === true && h.span.class("asked-with").children("with a picture of your screen")
+      turn.user.screenshot === true && h.span.class("asked-with").children("with a picture of your screen"),
+      turn.user.undone === true && h.span.class("asked-with").children("its file changes were undone")
     ),
     ...turn.tasks.map((item) => tasksView(h, item)),
     turn.steps.some((item) => item._tag === "Tool") &&
@@ -321,9 +351,11 @@ const turnView = (h: H, turn: Turn, running: boolean) =>
         h.div.class("steps-body").children(...turn.steps.map((item) => stepView(h, item)))
       ),
     ...turn.questions.map((item) => questionCard(h, item)),
+    ...turn.plans.map((item) => planCard(h, item)),
     ...turn.pending.map((item) => permissionCard(h, item)),
     running
-      ? turn.pending.length === 0 && !turn.questions.some((item) => item.status === "pending") && nowLine(h, turn)
+      ? turn.pending.length === 0 && !turn.questions.some((item) => item.status === "pending") &&
+        !turn.plans.some((item) => item.status === "pending") && nowLine(h, turn)
       : turn.reply !== null && h.div.key(turn.reply.id).class("reply").children(Prose(h, turn.reply.text)),
     ...turn.errors.map((item) => h.div.key(item.id).class("notice is-error").children(item.text))
   )
@@ -333,6 +365,7 @@ const revision = (thread: Thread) =>
   thread.items.reduce(
     (total, item) =>
       total + 1 + ("text" in item ? item.text.length : 0) + ("status" in item ? item.status.length : 0) +
+      (item._tag === "Plan" ? item.plan.length : 0) + (item._tag === "User" && item.undone === true ? 1 : 0) +
       (item._tag === "Tasks" ? item.todos.reduce((sum, todo) => sum + todo.status.length, 0) : 0),
     0
   )
@@ -419,6 +452,13 @@ const threadView = ThreadPanelDef.fragment((h, model: ThreadPanelModel, thread: 
           folderName(thread.worktree?.repo ?? thread.cwd),
           thread.worktree !== null && ` · ${thread.worktree.branch}`,
           thread.model !== null && ` · ${modelLabel(thread.model)}`,
+          (thread.stats.costUsd >= 0.005 || thread.budgetUsd !== null) &&
+            h.span.attr("title", "What this thread has cost at API prices, and its limit if it has one. An estimate.")
+              .children(
+                ` · ${money(thread.stats.costUsd)}`,
+                thread.budgetUsd !== null && ` of ${money(thread.budgetUsd)}`
+              ),
+          thread.permissionMode === "plan" && " · Planning",
           thread.permissionMode === "bypassPermissions" && " · ",
           thread.permissionMode === "bypassPermissions" &&
             h.span.class("bypass").attr("title", "Claude runs commands and edits files here without asking")

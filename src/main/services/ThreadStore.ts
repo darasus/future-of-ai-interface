@@ -41,7 +41,8 @@ export const writeThread = Effect.fnUntraced(function*(thread: Thread, last?: Wr
     updated_at: thread.updatedAt,
     turns: thread.stats.turns,
     cost_usd: thread.stats.costUsd,
-    duration_ms: thread.stats.durationMs
+    duration_ms: thread.stats.durationMs,
+    budget_usd: thread.budgetUsd
   }
   const next: Written = {
     row: JSON.stringify(row),
@@ -154,6 +155,7 @@ export class ThreadStore extends Context.Service<ThreadStore, {
             createdAt: row.created_at,
             updatedAt: row.updated_at,
             stats: { turns: row.turns, costUsd: row.cost_usd, durationMs: row.duration_ms },
+            budgetUsd: row.budget_usd ?? null,
             artifacts: (artifacts.get(row.id) ?? []).map((artifact) => ({
               id: artifact.id,
               path: artifact.path,
