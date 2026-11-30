@@ -90,7 +90,10 @@ const toolLabels: Record<string, string> = {
   find_project: "Finding the project",
   remember: "Remembering",
   forget: "Forgetting",
-  thread_changes: "Looking at the changes"
+  thread_changes: "Looking at the changes",
+  answer_plan: "Passing on your decision",
+  set_budget: "Setting a spending limit",
+  undo_thread: "Undoing changes"
 }
 
 /**

@@ -1137,6 +1137,11 @@ button.update-pill:active {
   gap: 12px;
 }
 
+.plan-text {
+  max-height: 46vh;
+  overflow: auto;
+}
+
 .question-block {
   display: grid;
   gap: 8px;

@@ -32,6 +32,8 @@ export const UserItem = Schema.TaggedStruct("User", {
   source: InputSource,
   /** True when a picture of the person's screen went to the agent with this message. */
   screenshot: Schema.optionalKey(Schema.Boolean),
+  /** True when the files changed for this message were later put back as they were before it. */
+  undone: Schema.optionalKey(Schema.Boolean),
   at: Schema.Number
 })
 
@@ -122,12 +124,35 @@ export const QuestionItem = Schema.TaggedStruct("Question", {
   at: Schema.Number
 })
 
+/**
+ * - `pending`: the thread is waiting to be told to go ahead
+ * - `approved`: the user said go
+ * - `changed`: the user asked for something different, and the thread is planning again
+ * - `dropped`: the turn ended before anyone answered
+ */
+export const PlanStatus = Schema.Literals(["pending", "approved", "changed", "dropped"])
+
+/**
+ * What a thread that was asked to plan first intends to do. It has changed
+ * nothing yet, and changes nothing until the user says to go ahead.
+ */
+export const PlanItem = Schema.TaggedStruct("Plan", {
+  id: Schema.String,
+  /** The plan, as Markdown. */
+  plan: Schema.String,
+  status: PlanStatus,
+  /** What the user asked to have changed, when they did. */
+  changes: Schema.String,
+  at: Schema.Number
+})
+
 export const Item = Schema.Union([
   UserItem,
   AssistantItem,
   ToolItem,
   PermissionItem,
   QuestionItem,
+  PlanItem,
   TasksItem,
   NoticeItem
 ])
@@ -185,6 +210,25 @@ export const ThreadChanges = Schema.Struct({
 })
 export type ThreadChanges = typeof ThreadChanges.Type
 
+/**
+ * What undoing a thread's latest request would put back, or did put back.
+ * Only files the agent wrote with its editing tools are covered: what a
+ * command it ran created or changed is not.
+ */
+export const ThreadUndo = Schema.Struct({
+  /** False when nothing can be undone, and `reason` says why. */
+  possible: Schema.Boolean,
+  reason: Schema.String,
+  /** True when the files were put back; false when this only says what would be. */
+  done: Schema.Boolean,
+  /** The request whose changes this is about. */
+  request: Schema.String,
+  files: Schema.Array(Schema.String),
+  added: Schema.Number,
+  deleted: Schema.Number
+})
+export type ThreadUndo = typeof ThreadUndo.Type
+
 const threadFields = {
   id: Schema.String,
   title: Schema.String,
@@ -198,6 +242,8 @@ const threadFields = {
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   stats: ThreadStats,
+  /** The most the thread may spend, in dollars, or `null` for no limit. It stops when it gets there. */
+  budgetUsd: Schema.NullOr(Schema.Number),
   artifacts: Schema.Array(Artifact),
   /** The task list of the latest turn that kept one: what the thread is on now. */
   todos: Schema.Array(Todo)
@@ -217,6 +263,10 @@ export const ThreadSummary = Schema.Struct({
   pendingPermissions: Schema.Number,
   /** How many questions the thread is waiting on the user to answer. */
   pendingQuestions: Schema.Number,
+  /** How many plans the thread is waiting on the user to approve: none or one. */
+  pendingPlans: Schema.Number,
+  /** What each helper agent the thread has started is doing right now, one line each. */
+  helpers: Schema.Array(Schema.String),
   messages: Schema.Number
 })
 export type ThreadSummary = typeof ThreadSummary.Type

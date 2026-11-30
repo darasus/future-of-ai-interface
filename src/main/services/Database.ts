@@ -25,7 +25,8 @@ const createTables = Effect.gen(function*() {
       updated_at INTEGER NOT NULL,
       turns INTEGER NOT NULL DEFAULT 0,
       cost_usd REAL NOT NULL DEFAULT 0,
-      duration_ms INTEGER NOT NULL DEFAULT 0
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      budget_usd REAL
     )
   `
   // One row per transcript entry, in order. `body` is the entry as JSON; the
@@ -92,6 +93,16 @@ const addWorktreeColumn = Effect.gen(function*() {
   if (!columns.some((column) => column.name === "worktree")) yield* sql`ALTER TABLE threads ADD COLUMN worktree TEXT`
 })
 
+/**
+ * The most a thread may spend, in dollars, or NULL for no limit. A database
+ * made since the column was added to the first migration already has it.
+ */
+const addBudgetColumn = Effect.gen(function*() {
+  const sql = yield* SqlClient.SqlClient
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(threads)`
+  if (!columns.some((column) => column.name === "budget_usd")) yield* sql`ALTER TABLE threads ADD COLUMN budget_usd REAL`
+})
+
 const readJson = (file: string) =>
   Effect.promise(() =>
     fs.readFile(file, "utf8").then(
@@ -119,7 +130,7 @@ const importJsonFiles = (root: string) =>
       if (!file.endsWith(".json")) continue
       const raw = yield* readJson(path.join(root, "threads", file))
       // Threads saved before task lists existed simply have none.
-      const thread = decodeThread(Predicate.isObject(raw) ? { todos: [], worktree: null, ...raw } : raw)
+      const thread = decodeThread(Predicate.isObject(raw) ? { todos: [], worktree: null, budgetUsd: null, ...raw } : raw)
       if (Option.isSome(thread)) yield* writeThread(thread.value)
     }
     const settings = yield* readJson(path.join(root, "settings.json"))
@@ -140,7 +151,8 @@ export const layer = (root: string) =>
       "0001_create_tables": createTables,
       "0002_import_json_files": importJsonFiles(root),
       "0003_create_memories": createMemories,
-      "0004_add_worktree_column": addWorktreeColumn
+      "0004_add_worktree_column": addWorktreeColumn,
+      "0005_add_budget_column": addBudgetColumn
     })
   }).pipe(
     Layer.provideMerge(SqliteClient.layer({ filename: path.join(root, DATABASE_FILE) })),

@@ -8,6 +8,7 @@ interface Seen {
   readonly status: ThreadStatus
   readonly approvals: number
   readonly questions: number
+  readonly plans: number
 }
 
 const oneLine = (text: string, max: number) => {
@@ -62,25 +63,35 @@ export class Attention extends Context.Service<Attention, {
       }
 
       const onSummaries = (summaries: ReadonlyArray<ThreadSummary>) => {
-        const waiting = summaries.filter((thread) => thread.pendingPermissions > 0 || thread.pendingQuestions > 0).length
+        const waiting = summaries.filter((thread) =>
+          thread.pendingPermissions > 0 || thread.pendingQuestions > 0 || thread.pendingPlans > 0
+        ).length
         app.dock?.setBadge(waiting === 0 ? "" : String(waiting))
         for (const thread of summaries) {
           const before = seen.get(thread.id)
           seen.set(thread.id, {
             status: thread.status,
             approvals: thread.pendingPermissions,
-            questions: thread.pendingQuestions
+            questions: thread.pendingQuestions,
+            plans: thread.pendingPlans
           })
           // A thread seen for the first time has no change to report.
           if (before === undefined) continue
           if (thread.pendingQuestions > before.questions) {
             notify(thread, "Has a question for you", "It is waiting for your answer.")
+          } else if (thread.pendingPlans > before.plans) {
+            notify(thread, "Has a plan for you", "It has changed nothing yet, and waits for you to say go ahead.")
           } else if (thread.pendingPermissions > 0 && before.approvals === 0) {
             notify(thread, "Needs your approval", "It is paused until you allow or decline a step.")
           } else if (thread.status !== before.status && thread.status === "done") {
             notify(thread, "Finished", oneLine(thread.preview, 180))
           } else if (thread.status !== before.status && thread.status === "error") {
-            notify(thread, "Stopped with an error", oneLine(thread.preview, 180))
+            const atLimit = thread.budgetUsd !== null && thread.stats.costUsd >= thread.budgetUsd
+            notify(
+              thread,
+              atLimit ? "Reached its spending limit" : "Stopped with an error",
+              atLimit ? "It stopped there. Raise the limit to let it continue." : oneLine(thread.preview, 180)
+            )
           }
         }
         const present = new Set(summaries.map((thread) => thread.id))

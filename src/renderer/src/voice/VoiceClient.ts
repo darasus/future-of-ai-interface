@@ -150,8 +150,17 @@ interface Seen {
   readonly status: ThreadStatus
   readonly pending: number
   readonly questions: number
+  readonly plans: number
   readonly askedAt: number
 }
+
+/** An amount of money the way it is said: "2 dollars", "2.50 dollars", "4 cents". */
+const dollars = (usd: number) =>
+  usd < 0.995 ? `${Math.max(1, Math.round(usd * 100))} cents` : `${Number(usd.toFixed(2))} dollars`
+
+/** A plan with its Markdown marks taken off, short enough to be passed to the voice. */
+const plainPlan = (plan: string, max: number) =>
+  clip(plan.replace(/^#+\s*/gm, "").replace(/[`*_]+/g, "").replace(/\n{2,}/g, "\n").trim(), max)
 
 /** A context append is limited to 500 tokens, so updates are kept short. */
 const MAX_UPDATE = 900
@@ -278,7 +287,9 @@ export class VoiceClient extends Context.Service<VoiceClient, {
         ending.stopWatching()
         heard.clear()
         asked.clear()
+        planned.clear()
         awaitingDelete = null
+        awaitingUndo = null
         sessionMode = null
         letGo(ending)
         const hangUp = () => {
@@ -500,6 +511,136 @@ export class VoiceClient extends Context.Service<VoiceClient, {
       })
 
       // -------------------------------------------------------------------
+      // Plans: a thread shows what it would do, and only the user says go
+      // -------------------------------------------------------------------
+
+      /**
+       * Plans this conversation has told the user about, by item id, and
+       * whether the user has said anything since. A plan is only approved or
+       * sent back once they have heard it and then spoken, so the model cannot
+       * wave a thread through on its own.
+       */
+      const planned = new Map<string, { spoke: boolean }>()
+
+      /** The plan a thread is waiting on right now, or `null` when it is waiting on none. */
+      const openPlan = (threadId: string) =>
+        bridge.call("threads.get", { id: threadId }).pipe(
+          Effect.map((thread) =>
+            thread?.items.findLast((item): item is Extract<Item, { _tag: "Plan" }> =>
+              item._tag === "Plan" && item.status === "pending"
+            ) ?? null
+          ),
+          Effect.catch(() => Effect.succeed(null))
+        )
+
+      const answerPlan = Effect.fnUntraced(function*(threadId: string, decision: "go" | "change", changes: string) {
+        const threads = yield* bridge.call("threads.list", undefined).pipe(Effect.catch(() => Effect.succeed([])))
+        const waiting = threads.filter((thread) => thread.pendingPlans > 0)
+        const target = threads.find((thread) => thread.id === threadId) ??
+          waiting.find((thread) => thread.id === onScreen) ??
+          (waiting.length === 1 ? waiting[0] : undefined)
+        if (target === undefined) {
+          return {
+            error: waiting.length === 0
+              ? "No thread is waiting on a plan."
+              : "Several threads have plans waiting. Call list_threads and pass the thread_id of the one this is for."
+          }
+        }
+        const item = yield* openPlan(target.id)
+        if (item === null) return { error: `The thread "${target.title}" is not waiting on a plan.` }
+        const state = planned.get(item.id)
+        if (state === undefined || !state.spoke) {
+          // Whatever comes back here is about to be told to the user.
+          if (state === undefined) planned.set(item.id, { spoke: false })
+          return {
+            error: state === undefined
+              ? "The user has not heard this plan yet. Tell them what it intends to do and wait for their answer."
+              : "The user has not answered yet. Ask them, and call this again only with what they say.",
+            thread: target.title,
+            plan: plainPlan(item.plan, 3000)
+          }
+        }
+        if (decision === "change" && changes.trim() === "") {
+          return { error: "Pass changes: what the user wants different about the plan, in their words." }
+        }
+        yield* Effect.ignore(bridge.call("threads.answerPlan", {
+          id: target.id,
+          planId: item.id,
+          changes: decision === "go" ? null : changes,
+          source: "voice"
+        }))
+        planned.delete(item.id)
+        return decision === "go"
+          ? { thread: target.title, note: "It is carrying out its plan now. You are told when it finishes." }
+          : { thread: target.title, note: "It is planning again with that change. You are told when the new plan is ready." }
+      })
+
+      // -------------------------------------------------------------------
+      // Money and undoing
+      // -------------------------------------------------------------------
+
+      const setBudget = Effect.fnUntraced(function*(threadId: string, amount: number | null) {
+        const threads = yield* bridge.call("threads.list", undefined).pipe(Effect.catch(() => Effect.succeed([])))
+        const target = pick(threads, threadId, true)
+        if (target === undefined) return { error: "Say which thread: call list_threads and pass its thread_id." }
+        yield* Effect.ignore(bridge.call("threads.setBudget", { id: target.id, budgetUsd: amount, source: "voice" }))
+        return amount === null
+          ? { thread: target.title, cap: "removed" }
+          : {
+            thread: target.title,
+            cap: dollars(amount),
+            spent_so_far: `about ${dollars(target.stats.costUsd)}`,
+            ...(target.stats.costUsd >= amount
+              ? { note: "It has already spent that much, so it will not take more work until the cap is raised." }
+              : { note: "It stops when it gets there." })
+          }
+      })
+
+      /**
+       * An undo the user has been told about and asked to confirm: which
+       * thread, and whether they have said anything since. Files are only put
+       * back after that, because nothing puts them forward again.
+       */
+      let awaitingUndo: { readonly threadId: string; spoke: boolean } | null = null
+
+      const undoThread = Effect.fnUntraced(function*(threadId: string) {
+        const threads = yield* bridge.call("threads.list", undefined).pipe(Effect.catch(() => Effect.succeed([])))
+        const target = pick(threads, threadId, true)
+        if (target === undefined) return { error: "Say which thread: call list_threads and pass its thread_id." }
+        const confirmed = awaitingUndo !== null && awaitingUndo.threadId === target.id && awaitingUndo.spoke
+        const result = yield* bridge.call("threads.undo", { id: target.id, dryRun: !confirmed, source: "voice" }).pipe(
+          Effect.catch(() => Effect.succeed(null))
+        )
+        if (result === null) return { error: "The thread could not be reached." }
+        if (!result.possible) {
+          awaitingUndo = null
+          return { thread: target.title, error: result.reason }
+        }
+        const what = {
+          thread: target.title,
+          request: result.request,
+          files: result.files.slice(0, 20)
+        }
+        if (!result.done) {
+          awaitingUndo = { threadId: target.id, spoke: false }
+          return {
+            ...what,
+            undone: false,
+            needs_confirmation: "Nothing has changed yet. Tell the user which files would go back to how they were " +
+              "before that request and ask whether to undo. Call undo_thread again only after they have said yes.",
+            not_covered: "Files that commands it ran created or changed stay as they are."
+          }
+        }
+        awaitingUndo = null
+        return {
+          ...what,
+          undone: true,
+          note: "Those files are back as they were before that request. What commands it ran created or changed " +
+            "was not undone. The thread is told this with its next message."
+        }
+      })
+
+      // -------------------------------------------------------------------
       // Deleting: one quiet thread on request, anything more after a yes
       // -------------------------------------------------------------------
 
@@ -560,7 +701,12 @@ export class VoiceClient extends Context.Service<VoiceClient, {
       })
 
       /** Sends a follow-up to the thread named, or to the one on screen, and says which it was. */
-      const sendToThread = Effect.fnUntraced(function*(threadId: string, message: string, screenshot: boolean) {
+      const sendToThread = Effect.fnUntraced(function*(
+        threadId: string,
+        message: string,
+        screenshot: boolean,
+        plan: boolean
+      ) {
         const threads = yield* bridge.call("threads.list", undefined).pipe(Effect.catch(() => Effect.succeed([])))
         const target = threads.find((thread) => thread.id === threadId) ??
           (threadId === "" ? threads.find((thread) => thread.id === onScreen) : undefined)
@@ -575,13 +721,16 @@ export class VoiceClient extends Context.Service<VoiceClient, {
           id: target.id,
           text: message,
           source: "voice",
-          ...(screenshot ? { screenshot: true } : {})
+          ...(screenshot ? { screenshot: true } : {}),
+          ...(plan ? { planFirst: true } : {})
         }).pipe(
           Effect.as({
             sent_to: target.title,
             on_screen: target.id === onScreen,
             ...(screenshot ? { sent_with: "a picture of the user's screen" } : {}),
-            note: "The thread is working on it. You are told when it finishes."
+            note: plan
+              ? "The thread is planning it and will change nothing yet. You are told when its plan is ready."
+              : "The thread is working on it. You are told when it finishes."
           }),
           Effect.catch((error) => Effect.succeed({ error: error.message }))
         )
@@ -731,7 +880,11 @@ export class VoiceClient extends Context.Service<VoiceClient, {
               permissionMode: sessionMode,
               source: "voice",
               ...(args.include_screen === true ? { screenshot: true } : {}),
-              ...(args.separate_copy === true ? { separate: true } : {})
+              ...(args.separate_copy === true ? { separate: true } : {}),
+              ...(args.plan_first === true ? { planFirst: true } : {}),
+              ...(Predicate.isNumber(args.budget_dollars) && args.budget_dollars > 0
+                ? { budgetUsd: args.budget_dollars }
+                : {})
             }).pipe(
               Effect.map((thread) => ({
                 thread_id: thread.id,
@@ -740,6 +893,10 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                 folder: thread.worktree?.repo ?? thread.cwd,
                 model: thread.model ?? "default",
                 ...(args.include_screen === true ? { sent_with: "a picture of the user's screen" } : {}),
+                ...(thread.permissionMode === "plan"
+                  ? { planning: "It changes nothing until the user approves its plan. You are told when the plan is ready." }
+                  : {}),
+                ...(thread.budgetUsd === null ? {} : { cap: dollars(thread.budgetUsd) }),
                 ...(thread.worktree === null ? {} : {
                   separate_copy: {
                     branch: thread.worktree.branch,
@@ -775,7 +932,17 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                   artifacts: thread.artifacts.length,
                   needs_approval: thread.pendingPermissions > 0,
                   ...(thread.pendingQuestions > 0 ? { has_a_question_for_the_user: true } : {}),
+                  ...(thread.pendingPlans > 0 ? { has_a_plan_waiting_for_the_user: true } : {}),
+                  ...(thread.permissionMode === "plan" && thread.pendingPlans === 0 && thread.status === "running"
+                    ? { planning: true }
+                    : {}),
                   tasks: taskProgress(thread.todos),
+                  ...(thread.helpers.length > 0 ? { helpers_at_work: thread.helpers } : {}),
+                  ...(thread.stats.costUsd >= 0.005 ? { cost_so_far: `about ${dollars(thread.stats.costUsd)}` } : {}),
+                  ...(thread.budgetUsd === null ? {} : {
+                    cap: dollars(thread.budgetUsd),
+                    ...(thread.stats.costUsd >= thread.budgetUsd ? { stopped_at_its_cap: true } : {})
+                  }),
                   ...(thread.id === onScreen ? { on_screen: true } : {})
                 }))
               ),
@@ -794,13 +961,30 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                       .slice(-6)
                       .map((item) => ({ from: item._tag === "User" ? "user" : "claude", text: item.text.slice(0, 1200) })),
                     files_changed: thread.artifacts.map((artifact) => artifact.relPath),
-                    tasks: thread.todos.map((todo) => `${todo.status}: ${todo.content}`)
+                    tasks: thread.todos.map((todo) => `${todo.status}: ${todo.content}`),
+                    ...(thread.stats.costUsd >= 0.005 ? { cost_so_far: `about ${dollars(thread.stats.costUsd)}` } : {}),
+                    ...thread.items.flatMap((item) =>
+                      item._tag === "Plan" && item.status === "pending"
+                        ? [{ plan_waiting_for_the_user: plainPlan(item.plan, 3000) }]
+                        : []
+                    ).at(-1)
                   }
               ),
               Effect.catch((error) => Effect.succeed({ error: error.message }))
             )
           case "message_thread":
-            return sendToThread(text("thread_id"), text("text"), args.include_screen === true)
+            return sendToThread(text("thread_id"), text("text"), args.include_screen === true, args.plan_first === true)
+          case "answer_plan":
+            return args.decision === "go" || args.decision === "change"
+              ? answerPlan(text("thread_id"), args.decision, text("changes"))
+              : Effect.succeed({ error: "decision must be go or change." })
+          case "set_budget":
+            return setBudget(
+              text("thread_id"),
+              Predicate.isNumber(args.dollars) && args.dollars > 0 ? args.dollars : null
+            )
+          case "undo_thread":
+            return undoThread(text("thread_id"))
           case "thread_changes":
             return threadChanges(text("thread_id"))
           case "stop_thread":
@@ -903,6 +1087,20 @@ export class VoiceClient extends Context.Service<VoiceClient, {
           )
         }
 
+        /** Tells the user a thread's plan, once, and asks whether to go ahead. */
+        const relayPlan = (id: string, title: string) => {
+          void Effect.runPromise(openPlan(id)).then((item) => {
+            if (item === null || planned.has(item.id)) return
+            planned.set(item.id, { spoke: false })
+            say(
+              channel,
+              `Board update: the thread "${title}" has a plan and has changed nothing yet. Its plan: ` +
+                `${plainPlan(item.plan, 560)} Tell the user in two or three sentences what it intends to do, ` +
+                "then ask: go ahead, or change something? Pass their answer on with answer_plan."
+            )
+          })
+        }
+
         /** Puts a thread's question to the user, once. */
         const relayQuestion = (id: string, title: string) => {
           void Effect.runPromise(openQuestion(id)).then((item) => {
@@ -927,12 +1125,15 @@ export class VoiceClient extends Context.Service<VoiceClient, {
               status: thread.status,
               pending: thread.pendingPermissions,
               questions: thread.pendingQuestions,
+              plans: thread.pendingPlans,
               askedAt: before?.askedAt ?? 0
             })
             if (!primed) continue
             const title = clip(thread.title, 90)
             if (thread.pendingQuestions > 0 && (before === undefined || before.questions === 0)) {
               relayQuestion(thread.id, title)
+            } else if (thread.pendingPlans > 0 && (before === undefined || before.plans === 0)) {
+              relayPlan(thread.id, title)
             } else if (thread.pendingPermissions > 0 && (before === undefined || before.pending === 0)) {
               scheduleAsk(thread.id, title)
             } else if (before !== undefined && before.status !== thread.status && thread.status === "done") {
@@ -948,7 +1149,13 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                   " Say only that."
               )
             } else if (before !== undefined && before.status !== thread.status && thread.status === "error") {
-              say(channel, `Board update: the thread "${title}" stopped with an error and needs a look.`)
+              say(
+                channel,
+                thread.budgetUsd !== null && thread.stats.costUsd >= thread.budgetUsd
+                  ? `Board update: the thread "${title}" stopped because it reached its cap of ` +
+                    `${dollars(thread.budgetUsd)}. Say so, and ask whether to raise the cap so it can carry on.`
+                  : `Board update: the thread "${title}" stopped with an error and needs a look.`
+              )
             }
           }
         }
@@ -984,6 +1191,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
           primed = true
           for (const thread of threads) {
             if (thread.pendingQuestions > 0) relayQuestion(thread.id, clip(thread.title, 90))
+            else if (thread.pendingPlans > 0) relayPlan(thread.id, clip(thread.title, 90))
             else if (thread.pendingPermissions > 0) scheduleAsk(thread.id, clip(thread.title, 90))
           }
         })
@@ -1081,7 +1289,9 @@ export class VoiceClient extends Context.Service<VoiceClient, {
             // having been given; what they said is for the model to judge.
             if (event.type === "session.input_transcript.delta") {
               if (awaitingDelete !== null) awaitingDelete.spoke = true
+              if (awaitingUndo !== null) awaitingUndo.spoke = true
               for (const question of asked.values()) question.spoke = true
+              for (const plan of planned.values()) plan.spoke = true
             }
             if ("delta" in event && Predicate.isString(event.delta)) {
               noteSpeech(event.type === "session.input_transcript.delta" ? "user" : "assistant", event.delta)
