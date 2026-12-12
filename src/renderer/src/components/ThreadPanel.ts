@@ -3,7 +3,7 @@ import { Html } from "@effect/ui/html"
 import { Effect, Layer, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type Artifact, type Item, PREVIEW_SCHEME, type Thread } from "../../../shared/domain.ts"
-import { folderName, modelLabel, money } from "../format.ts"
+import { folderName, modelLabel, money, statusLabel } from "../format.ts"
 import { ReadArtifact, WatchThread } from "../queries.ts"
 import { Bridge } from "../services/Bridge.ts"
 import { Icon, toolIcon } from "./icons.ts"
@@ -449,7 +449,8 @@ const threadView = ThreadPanelDef.fragment((h, model: ThreadPanelModel, thread: 
       h.div.class("panel-title").children(
         h.h2(thread.title),
         h.p.class("panel-sub").children(
-          folderName(thread.worktree?.repo ?? thread.cwd),
+          h.span.class("thread-status", `is-${thread.status}`).children(statusLabel[thread.status]),
+          " · ", folderName(thread.worktree?.repo ?? thread.cwd),
           thread.worktree !== null && ` · ${thread.worktree.branch}`,
           thread.model !== null && ` · ${modelLabel(thread.model)}`,
           (thread.stats.costUsd >= 0.005 || thread.budgetUsd !== null) &&

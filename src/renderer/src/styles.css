@@ -1,25 +1,17 @@
 :root {
   color-scheme: dark;
 
-  --bg: #050505;
-  /* One fill for every box: a panel, a row, a bubble, a button, a code block.
-     A box inside a box takes the same fill and so reads one step lighter. */
-  --surface: rgba(255, 255, 255, 0.05);
-  /* One corner for every box and control. Only true circles differ. */
-  --radius: 16px;
-  /* Hairlines inside content: table cells, quotes, rules. */
-  --line: rgba(255, 255, 255, 0.07);
-
-  --text: #eceef4;
-  --text-2: #a4a9b8;
-  --text-3: #6b7080;
-
-  /* One accent for anything live or interactive. Green, amber and red only
-     ever mean done, needs you, and failed or unguarded. */
-  --blue: #4f8dff;
-  --green: #3ddc97;
-  --amber: #ffc24b;
-  --red: #ff6b6b;
+  --bg: #080808;
+  --surface: rgba(255, 255, 255, 0.055);
+  --radius: 12px;
+  --line: rgba(255, 255, 255, 0.105);
+  --text: #f1f1f2;
+  --text-2: #b3b3b7;
+  --text-3: #929297;
+  --blue: #75adff;
+  --green: #80c6a9;
+  --amber: #e9b46b;
+  --red: #f28a8f;
 
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
@@ -31,31 +23,21 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   /* The curve a sheet opens with: quick off the mark, a long soft landing. */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --morph: 440ms;
+  --morph: 300ms;
   /* How long the lamps take to print a new thread onto the list, or erase one. */
-  --print: 520ms;
-  --blur: 8px;
+  --print: 360ms;
+  --blur: 3px;
   --press: 160ms;
   --hover: 150ms;
 
-  /* The lamp grid the whole window is laid on. The voice display lights these
-     same lamps, so the numbers here match LAMP and PITCH in VoiceMatrix.ts. */
-  --lamp: 4px;
   --pitch: 6px;
-  /* The voice display: thirteen lamps tall, and where its bottom edge sits
-     above the window's. Both are whole numbers of lamps, which is what keeps
-     the display on the backdrop's grid. */
-  --band: 76px;
-  --band-foot: 36px;
+  --drag-height: 44px;
 
-  /* One column, on the middle of the window, for everything that is read:
-     the threads, an open thread's conversation, and the line of speech. */
+  /* Width of a transcript. */
   --column: 760px;
   /* The window's edge margin. */
   --pad: 12px;
-  /* Where reading starts inside an open thread, which fills the window: on
-     the same column. A thread is read exactly where its row was, and above
-     the line of speech. */
+  /* Align the thread heading, messages and preview controls. */
   --gutter: max(26px, calc((100vw - var(--column)) / 2 - var(--pad)));
   --enter: 250ms;
   --rise: 8px;
@@ -84,62 +66,12 @@ body {
   cursor: default;
 }
 
-/* Black easing into a little gray, with no colour of its own. */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: -2;
-  background:
-    radial-gradient(70% 55% at 22% 0%, rgba(255, 255, 255, 0.05), transparent 72%),
-    radial-gradient(60% 50% at 88% 100%, rgba(255, 255, 255, 0.03), transparent 72%),
-    linear-gradient(180deg, #0c0c0d 0%, #050505 100%);
-  pointer-events: none;
-}
-
-/* The backdrop: unlit lamps across the window, densest along the voice
-   display at the foot and thinning out as they rise. Nothing sits in empty
-   space; it sits on this. The grid is counted from the bottom-left corner. */
-.shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
   z-index: -1;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Crect y='2' width='4' height='4' fill='%23eceef4'/%3E%3C/svg%3E")
-    left bottom / var(--pitch) var(--pitch);
-  opacity: 0.055;
-  /* Clear under the line of speech, full along the display, then a long fade above it. */
-  -webkit-mask-image:
-    linear-gradient(
-      to top,
-      transparent calc(var(--band-foot) - 1px),
-      #000 calc(var(--band-foot) - 1px),
-      #000 calc(var(--band-foot) + var(--band)),
-      rgba(0, 0, 0, 0.5) calc(var(--band-foot) + var(--band) + 16vh),
-      rgba(0, 0, 0, 0.18) calc(var(--band-foot) + var(--band) + 34vh),
-      transparent calc(var(--band-foot) + var(--band) + 56vh)
-    ),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.25), #000 24%, #000 76%, rgba(0, 0, 0, 0.25));
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(
-      to top,
-      transparent calc(var(--band-foot) - 1px),
-      #000 calc(var(--band-foot) - 1px),
-      #000 calc(var(--band-foot) + var(--band)),
-      rgba(0, 0, 0, 0.5) calc(var(--band-foot) + var(--band) + 16vh),
-      rgba(0, 0, 0, 0.18) calc(var(--band-foot) + var(--band) + 34vh),
-      transparent calc(var(--band-foot) + var(--band) + 56vh)
-    ),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.25), #000 24%, #000 76%, rgba(0, 0, 0, 0.25));
-  mask-composite: intersect;
-  pointer-events: none;
-  transition: opacity 700ms var(--ease-out);
-}
-
-/* While you are talking, the whole grid comes up a little. */
-.shell:has(.voice.is-live)::before {
-  opacity: 0.085;
+  background: radial-gradient(ellipse 75% 64% at 50% 35%, #111112 0%, #0c0c0c 50%, transparent 90%);
 }
 
 h1,
@@ -227,123 +159,237 @@ input::placeholder {
   position: relative;
   height: 100%;
   display: grid;
-  /* The header strip, the list or an open thread, and the voice display,
-     which is always the floor of the window. The header is as tall as the
-     strip under the voice display, so the window is closed off the same way
-     at both ends. */
-  grid-template-rows: var(--band-foot) minmax(0, 1fr) auto;
+  grid-template-rows: calc(50vh + var(--welcome) * 50vh) minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  padding: 0 var(--pad);
 }
 
-/* The strip the window is dragged by. It holds the one piece of chrome. */
-/* Something to do about an update: a new version to fetch, one arriving, one
-   waiting for a restart. It is the only thing the header ever says. */
-.update-pill {
-  -webkit-app-region: no-drag;
-  margin-right: 6px;
-  padding: 3px 11px 3px 9px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border-radius: var(--radius);
-  font-size: 12px;
-  color: var(--text-2);
-  white-space: nowrap;
-  transition: background var(--hover) ease, color var(--hover) ease, transform var(--press) var(--ease-out);
+/* The voice stage contracts when the first thread arrives. */
+@property --welcome {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
 
+.shell[data-ready]:not(.docked) {
+  transition: --welcome 360ms cubic-bezier(0.35, 0, 0.18, 1);
+}
+
+.shell.is-empty { --welcome: 1; }
+
+.shell.docked {
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding-top: var(--drag-height);
+}
+
+/* Leave the top edge draggable without painting or reserving a title bar. */
+.shell::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--drag-height);
+  z-index: 1;
+  -webkit-app-region: drag;
+}
+
+.shell .options-toggle {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  z-index: 1;
+}
+
+.options-toggle .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 3.5;
+}
+
+.options-toggle.has-update::after,
 .update-pill::before {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--blue);
+  border-radius: 50%;
 }
 
-button.update-pill:hover {
+.options-toggle.has-update::after {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+}
+
+.options {
+  position: fixed;
+  inset: auto 14px 54px auto;
+  margin: 0;
+  padding: 5px;
+  min-width: 226px;
+  background: #19191a;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 32px #0008;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.options:popover-open {
+  animation: fade-in 130ms ease-out;
+}
+
+.options button,
+.options .update-pill {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.options button:hover,
+.options-toggle:has(+ .options:popover-open) {
   color: var(--text);
   background: var(--surface);
 }
 
-button.update-pill:active {
-  transform: var(--pressed);
+.options .icon { color: var(--text-2); }
+
+.options kbd,
+.folder-name {
+  margin-left: auto;
+  color: var(--text-3);
+  background: none;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
 }
 
-.update-pill.is-ready {
-  color: var(--text);
+.folder-name {
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.update-pill.is-busy::before {
-  animation: breathe 1.2s ease-in-out infinite;
-}
-
-/* A black strip across the top of the window, behind the window's own
-   buttons. It is what the window is dragged by, and holds the one control. */
-.topbar {
-  grid-column: 1 / -1;
-  margin-inline: calc(-1 * var(--pad));
-  padding-inline: var(--pad);
-  background: var(--bg);
+.board-head,
+.board-head h2,
+.filters,
+.guide header,
+.row-folder {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  -webkit-app-region: drag;
 }
 
-.topbar button {
-  -webkit-app-region: no-drag;
+.divider {
+  height: 18px;
+  width: 1px;
+  margin-inline: 4px;
+  background: var(--line);
 }
 
-/* The threads and the line of speech share the middle column. */
 .board {
-  width: 100%;
-  max-width: var(--column);
-  margin-inline: auto;
-}
-
-.voice-line,
-.voice-error {
-  max-width: var(--column);
-  margin-inline: max(var(--pad), calc((100vw - var(--column)) / 2));
-}
-
-/* The threads, from the top down. The voice display is the floor below them. */
-.board {
-  grid-row: 2;
-  grid-column: 1;
-  view-transition-name: board;
+  grid-area: 2 / 1;
+  width: min(880px, 100% - 80px);
+  margin: 0 auto;
   min-height: 0;
-  min-width: 0;
-  padding-block: var(--pad);
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
 }
 
-/* Before the first thread: where it will appear, and how to get one. */
-.board-hint {
-  padding: 11px 14px;
+.threads {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+
+.board-head {
+  flex: none;
+  justify-content: space-between;
+  padding: 0 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.board-head h2 {
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 580;
+  letter-spacing: -0.03em;
+}
+
+.filters {
+  gap: 2px;
+}
+
+.expanded .board {
+  grid-row: 1;
+  padding-top: 12px;
+}
+
+.guide {
+  max-width: min(540px, 90vw);
+  max-height: 85vh;
+  background: #151516;
+  color: var(--text);
+  border: 1px solid #303032;
+  padding: 24px 28px;
+  border-radius: 20px;
+  box-shadow: 0 25px 90px #0009;
+}
+
+.guide[open] {
+  animation: focus-in 240ms var(--ease-out);
+}
+
+.guide::backdrop {
+  background: #000a;
+  backdrop-filter: blur(12px);
+}
+
+.guide header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.guide p { color: var(--text-2); line-height: 1.75; }
+
+.guide dl > div {
+  padding: 11px 0;
   display: grid;
-  gap: 1px;
-  font-size: 12.5px;
-  color: var(--text-3);
+  grid-template-columns: 35% 1fr;
+  border-top: 1px solid var(--line);
 }
 
-.board-hint-title {
-  font-size: 13.5px;
-  font-weight: 550;
+.guide dl {
+  border-bottom: 1px solid var(--line);
+}
+
+.guide dt {
   color: var(--text-2);
+}
+
+.guide dd { margin: 0; }
+
+kbd {
+  display: inline-block;
+  padding: 3px 6px;
+  font: 500 11px var(--mono);
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 
 /* An open thread, or settings, has the window to itself above the voice
    display. The list is not shown beside it. */
 .detail {
-  grid-row: 2;
+  grid-row: 1;
   grid-column: 1;
   min-height: 0;
   min-width: 0;
-  padding-block: var(--pad);
+  padding: var(--pad) var(--pad) 0;
   display: flex;
 }
 
@@ -355,9 +401,8 @@ button.update-pill:active {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  /* The usual fill, on a solid base: a panel is for reading, so the lamps
-     behind it do not show through. */
-  background: linear-gradient(var(--surface), var(--surface)), #0a0a0b;
+  background: #101011;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -384,13 +429,18 @@ button.update-pill:active {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 11px 14px;
+  padding: 13px 10px;
   border-radius: var(--radius);
   text-align: left;
   transition: background var(--hover) ease, transform var(--press) var(--ease-out);
 }
 
-.row:hover {
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.row:hover,
+.row:focus-visible {
   background: var(--surface);
 }
 
@@ -398,7 +448,7 @@ button.update-pill:active {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 1px;
+  gap: 3px;
 }
 
 .row-title,
@@ -409,6 +459,7 @@ button.update-pill:active {
 }
 
 .row-title {
+  font-size: 14px;
   font-weight: 550;
   letter-spacing: -0.005em;
 }
@@ -416,6 +467,53 @@ button.update-pill:active {
 .row-state {
   font-size: 12.5px;
   color: var(--text-3);
+}
+
+.row-folder {
+  gap: 6px;
+  width: 16%;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.row-folder span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.row-folder .icon { width: 14px; }
+
+.row-status,
+.row-time {
+  font: 11.5px var(--mono);
+}
+
+.thread-status { color: var(--status); }
+
+.row-status {
+  width: 76px;
+  color: var(--status);
+}
+
+.row-time {
+  text-align: right;
+  width: 76px;
+  color: var(--text-3);
+}
+
+.row > .icon {
+  width: 14px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--hover) ease, transform var(--press) var(--ease-out);
+}
+
+.row:focus-visible > .icon,
+.row:hover > .icon {
+  opacity: 1;
+  color: var(--blue);
+  transform: translateX(3px);
 }
 
 .row-state.is-live {
@@ -430,7 +528,7 @@ button.update-pill:active {
 }
 
 .is-idle {
-  --status: #7d8496;
+  --status: #929297;
 }
 
 .is-running {
@@ -454,13 +552,12 @@ button.update-pill:active {
   width: 8px;
   height: 8px;
   flex: none;
-  border-radius: 50%;
   background: var(--status, var(--text-3));
 }
 
 .status-dot.is-done {
   background: none;
-  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  box-shadow: inset 0 0 0 1.5px var(--green);
 }
 
 .status-dot.is-running::after,
@@ -468,7 +565,6 @@ button.update-pill:active {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: 50%;
   border: 1px solid var(--status);
   animation: ping 1.8s var(--ease-out) infinite;
 }
@@ -502,8 +598,13 @@ button.update-pill:active {
   transition: background var(--hover) ease, color var(--hover) ease, transform var(--press) var(--ease-out);
 }
 
+.btn.primary {
+  background: #e4e4e6;
+  color: #111112;
+}
+
 .btn:hover:not(:disabled) {
-  color: #fff;
+  filter: brightness(1.18);
 }
 
 .btn:disabled {
@@ -586,8 +687,8 @@ button.update-pill:active {
 }
 
 .panel-title h2 {
-  font-size: 15px;
-  font-weight: 620;
+  font-size: 19px;
+  font-weight: 600;
   letter-spacing: -0.012em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1308,153 +1409,280 @@ button.update-pill:active {
 /* Voice: the one way to direct the board                              */
 /* ------------------------------------------------------------------ */
 
-/* The floor of the window, edge to edge: a strip of the backdrop that lights
-   up, and under it one line for the state and what is being said. The three
-   heights below add up to --band-foot, and that much of the foot is the same
-   black as the header strip. */
+/* Each layout owns the size of its canvas and controls. Captions, errors
+   and status changes share a fixed slot and never resize the display. */
 .voice {
-  grid-row: 3;
-  grid-column: 1 / -1;
-  margin-inline: calc(-1 * var(--pad));
-  padding-bottom: 8px;
-  background: linear-gradient(to top, var(--bg) var(--band-foot), transparent var(--band-foot));
+  position: relative;
+  min-height: 0;
+  grid-area: 1 / 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  --caption-height: calc(76px + var(--welcome) * 20px);
+  grid-template-rows: minmax(0, 1fr) var(--caption-height) 48px;
+  justify-items: center;
+  align-items: center;
+  /* Keep the display and talk control together on tall windows. */
+  padding-block: calc(3vh + var(--welcome) * max(0px, 47vh - 286px));
+  isolation: isolate;
 }
 
-/* The display is the button: press it to talk, press it to stop. */
 .voice-screen {
-  display: block;
+  grid-row: 1;
+  position: relative;
   width: 100%;
-  transition: opacity var(--hover) ease;
+  height: calc(100% + 24px);
+  translate: 0 12px;
+  max-height: 540px;
+  min-height: 0;
+  background: radial-gradient(circle closest-side, #ffffff17, #ffffff08 63%, transparent);
 }
 
-.voice.is-off .voice-screen {
-  opacity: 0.75;
+.voice-screen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle, #ffffff1a 0.7px, transparent 1px) center / 8px 8px;
+  mask-image: radial-gradient(ellipse, #000 5%, transparent 76%);
+  pointer-events: none;
 }
 
-.voice.is-off .voice-screen:hover {
-  opacity: 1;
-}
-
-/* Drawn lamp by lamp, so it stays sharp at any size. */
 .voice-matrix {
   display: block;
   width: 100%;
-  height: var(--band);
+  height: 100%;
+  image-rendering: pixelated;
 }
 
-/* The middle column, the same whether the list or a thread is above it, so
-   nothing on this line shifts when one gives way to the other. */
-.voice-line {
-  min-width: 0;
+.talk,
+.setup-hint {
+  grid-area: 3 / 1;
+}
+
+.talk {
+  width: 224px;
+  height: 100%;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 27px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px 0 15px;
+  border-radius: 13px;
+  font-size: 15px;
+  font-weight: 530;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  background: linear-gradient(#ffffff0b, transparent), #202021;
+  border: 1px solid #ffffff30;
+  box-shadow: inset 0 1px #ffffff0f, 0 4px 16px #0006;
+  transition: transform var(--press) var(--ease-out), background-color 200ms ease,
+    border-color 200ms ease, box-shadow 250ms ease;
+}
+
+.talk:hover {
+  background-color: #29292b;
+  border-color: #ffffff50;
+}
+
+.talk:active { transform: var(--pressed); }
+
+.talk-symbol {
+  display: grid;
+  place-items: center;
+}
+
+.talk-symbol > * {
+  grid-area: 1 / 1;
+  transition: opacity 160ms ease, transform 340ms var(--ease-out);
+}
+
+.talk-symbol .icon {
+  width: 20px;
   height: 20px;
-  /* So the state label can measure the line it is centred on. */
-  container-type: inline-size;
+  stroke-width: 2;
+  color: var(--blue);
+}
+
+.talk-meter {
+  opacity: 0;
+  transform: scale(0.35);
+  filter: drop-shadow(0 0 5px #529cff55);
+}
+
+.voice:not(.is-off) .talk-symbol .icon {
+  opacity: 0;
+  transform: scale(0.45);
+}
+
+.voice:not(.is-off) .talk-meter {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.talk-label { min-width: 0; }
+
+.talk-label span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: talk-reveal 260ms var(--ease-out);
+}
+
+.talk-key {
   display: flex;
   align-items: center;
-  gap: 14px;
+  color: #c6c6ca;
+  background: #0003;
+  font-size: 12px;
+  padding: 4px 7px;
 }
 
-.voice-label {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 600 10.5px var(--mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-2);
-  /* How far toward the middle of the line the label sits: 1 is centred, 0 is
-     at the left. Only this number is animated. The distance it stands for
-     (`50cqi` is half the line's width) follows the layout at once, so the
-     label slides when words start or stop and never because the window or
-     what is above it changed. */
-  --centred: 0;
-  translate: calc(var(--centred) * (50cqi - 50%)) 0;
-  transition: --centred 420ms var(--ease-in-out);
+.talk-key .icon {
+  width: 0;
+  height: 14px;
+  fill: currentColor;
+  transition: width 300ms var(--ease-out), margin 300ms var(--ease-out);
 }
 
-/* With nothing being said, the state sits in the middle of the strip. When
-   words start to run it slides to the left to make room for them, and back
-   again when the conversation ends. */
-.voice.is-off .voice-label,
-.voice-line:not(:has(.word)) .voice-label {
-  --centred: 1;
+.voice:not(.is-off) .talk-key .icon {
+  width: 14px;
+  margin: 0 3px 0 -3px;
 }
 
-/* What was said in a conversation that is over is not kept on screen. */
-.voice.is-off .ticker {
-  display: none;
+.talk.is-working { font-size: 13px; }
+.talk.is-working .talk-key span { display: none; }
+.talk.is-working .talk-key .icon { margin: 0; }
+
+.voice:not(.is-off) .talk {
+  background-color: #151619;
+  border-color: #82b8ff88;
+  box-shadow: inset 0 1px #ffffff12, inset 0 0 18px #549aff0d, 0 0 22px #428bff1a;
 }
 
-@property --centred {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
+.voice.is-speaking .talk {
+  border-color: #d7e8ff80;
+  box-shadow: inset 0 1px #ffffff14, 0 0 20px #bddfff16;
 }
 
-/* Red, as on anything that is recording. */
-.live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--red);
-  box-shadow: 0 0 10px var(--red);
-  animation: breathe 1.4s ease-in-out infinite;
+.voice:not(.is-off) .talk:hover {
+  background-color: #202125;
+  border-color: #b4d4ffd1;
 }
 
-/* The conversation as one running line. The newest word is pinned to the
-   right edge, so the line slides left as it grows and dissolves on the way out. */
+/* One pulse per press, even if the microphone opens immediately. */
+.voice:not(.is-off) .talk::before,
+.voice:not(.is-off) .talk::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+  z-index: -1;
+  inset: -1px;
+  opacity: 0;
+}
+
+.voice:not(.is-off) .talk::before {
+  border: 1px solid #97c6ff;
+  box-shadow: 0 0 16px #529fff59;
+  animation: talk-pulse 650ms var(--ease-out);
+}
+
+.voice:not(.is-off) .talk::after {
+  background: conic-gradient(from 90deg at 3px 3px, transparent 75%, #a9d2ff 0) 0 0 / 5px 5px;
+  mask: linear-gradient(to right, transparent, black 68%, transparent) no-repeat 0 0 / 45% 100%;
+  animation: talk-sweep 680ms ease-out;
+}
+
+@keyframes talk-reveal {
+  from { opacity: 0; transform: translateY(var(--rise)); }
+}
+
+@keyframes talk-pulse {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.11, 1.45); }
+}
+
+@keyframes talk-sweep {
+  0% { mask-position: -82% 0; opacity: 0; }
+  20% { opacity: 0.36; }
+  100% { mask-position: 182% 0; opacity: 0; }
+}
+
 .ticker {
-  flex: 1;
-  min-width: 0;
+  grid-area: 2 / 1;
+  position: relative;
   display: flex;
   justify-content: flex-end;
+  width: min(80%, 480px);
+  padding-inline: 36px;
+  min-width: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 55%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 55%);
+  mask-image: linear-gradient(to right, transparent, #000 18%, #000 92%, transparent);
+  white-space: nowrap;
+  line-height: 24px;
+  font-size: 13px;
+  animation: fade-in 200ms ease-out;
 }
 
 .ticker-run {
+  position: relative;
+  margin-inline: auto;
   flex: none;
-  white-space: pre;
-  font-size: 13px;
 }
 
-/* Your words are quieter than the assistant's. */
-.word.is-user {
-  color: var(--text-3);
-}
+.word.is-user { color: #a4a4aa; }
+.word.is-assistant { color: #93abc9; }
 
-.word.is-assistant {
-  color: var(--text);
-}
-
-/* One line, the same height as the line it replaces, so the display does not
-   move. The whole message is in its tooltip. */
 .voice-error {
-  height: 20px;
+  grid-area: 2 / 1;
+  position: relative;
+  width: min(85%, 720px);
+  min-width: 0;
+  animation: fade-in 170ms ease-out;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  font-size: 13px;
   color: var(--red);
-  font-size: 12.5px;
 }
 
 .voice-error p {
-  flex: 0 1 auto;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.voice-error .icon-btn {
-  width: 20px;
-  height: 20px;
+.docked .voice {
+  grid-area: 2 / 1;
+  grid-template-rows: 0 35px 42px;
+  padding: 0 0 14px;
+}
+
+.docked .voice-screen {
+  position: absolute;
+  height: 68px;
+  bottom: 1px;
+  translate: none;
+  grid-row: auto;
+  mask-image: linear-gradient(to right, #000, transparent 39%, transparent 61%, #000);
+  z-index: -1;
+}
+
+.setup-hint { color: var(--text-2); }
+
+.permission.is-pending,
+.question.is-pending {
+  border: 1px solid #ffc06040;
+  background: #ffba5210;
+}
+
+.setting-form input,
+.field input {
+  outline-offset: 1px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1474,8 +1702,9 @@ button.update-pill:active {
 
 .setting-group {
   display: grid;
-  gap: 12px;
-  padding: 16px 18px 18px;
+  gap: 15px;
+  border: 1px solid var(--line);
+  padding: 18px 20px 20px;
   border-radius: var(--radius);
   background: var(--surface);
 }
@@ -1484,7 +1713,7 @@ button.update-pill:active {
   font: 600 10.5px var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--blue);
 }
 
 .setting-status {
@@ -1649,10 +1878,9 @@ button.update-pill:active {
   transform: var(--row-pressed);
 }
 
-/* Launch, once per start: the list comes into focus as it rises. It carries
-   its rows: one entrance per container. */
-.board {
-  animation: materialize 600ms var(--ease-out) backwards;
+/* Panel transitions handle subsequent returns to the list. */
+.shell:not([data-ready]) .board {
+  animation: materialize 380ms var(--ease-out) backwards;
 }
 
 @keyframes materialize {
@@ -1663,162 +1891,34 @@ button.update-pill:active {
   }
 }
 
-/* The floor is simply there, a moment after the window. */
+/* Reveal the lit display as the first frame arrives. */
 .voice {
-  animation: fade-in 900ms var(--ease-out) backwards;
+  animation: fade-in 420ms var(--ease-out) backwards;
 }
 
-/* ---- Opening a thread ------------------------------------------------ */
-
-/* The row you pressed and the thread it opens are one object. They share a
-   name, so the browser grows the row's box until it fills the window and
-   shrinks it back on close. The other rows step out of the way first and
-   come back last. */
-.thread-panel {
-  view-transition-name: thread-morph;
-}
-
-/* Settings is a narrower column, on the same middle. */
 .settings {
   --column: 640px;
   --gutter: max(26px, calc((100vw - var(--column)) / 2 - var(--pad)));
-  view-transition-name: settings-panel;
 }
 
-/* The voice display stays where it is while everything above it changes.
-   Only its live picture is shown, so the lamps keep moving meanwhile. */
-.voice {
-  view-transition-name: voice;
+/* Composite two full-size layouts. Sharing a transition name between
+   the stage and the dock would stretch the canvas and move the button
+   through the transcript while the window changes. */
+::view-transition-group(root) {
+  animation-duration: 210ms;
 }
 
-::view-transition-group(thread-morph),
-::view-transition-group(board),
-::view-transition-group(voice) {
-  animation-duration: var(--morph);
-  animation-timing-function: var(--ease-drawer);
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
 }
 
-::view-transition-old(voice) {
-  display: none;
-}
-
-::view-transition-new(voice) {
+::view-transition-old(root) {
   animation: none;
 }
 
-::view-transition-group(thread-morph) {
-  border-radius: var(--radius);
-  overflow: clip;
-}
-
-/* Neither picture is stretched to fit the changing box. Each stays its real
-   size, pinned to the corner they share, and the box uncovers the panel as it
-   grows. */
-::view-transition-old(thread-morph),
-::view-transition-new(thread-morph),
-::view-transition-old(board),
-::view-transition-new(board) {
-  width: 100%;
-  height: 100%;
-  object-fit: none;
-  object-position: left top;
-}
-
-::view-transition-old(board):only-child {
-  animation: fade-out 180ms var(--ease-out) both;
-}
-
-::view-transition-new(board):only-child {
-  animation: fade-in 300ms var(--ease-out) 180ms both;
-}
-
-/* Opening: the row is gone almost at once, the panel fills in behind it. */
-::view-transition-old(thread-morph) {
-  animation: fade-out 160ms var(--ease-out) both;
-}
-
-::view-transition-new(thread-morph) {
-  animation: fade-in 320ms var(--ease-out) 60ms both;
-}
-
-/* The panel's title is the row's title. As the box travels from the row to
-   the panel's place, the picture inside slides the other way, so the words
-   stay under the eye instead of jumping to their new margin. 36px is how far
-   in a row's text starts. */
-:root:active-view-transition-type(open)::view-transition-new(thread-morph) {
-  animation: fade-in 320ms var(--ease-out) 60ms both, hold-column var(--morph) var(--ease-drawer) both;
-}
-
-/* Opened without a row to grow from, the panel only fades in. */
-:root:active-view-transition-type(open)::view-transition-new(thread-morph):only-child {
-  animation: fade-in 320ms var(--ease-out) 60ms both;
-}
-
-@keyframes hold-column {
-  from {
-    object-position: calc(36px - var(--gutter)) top;
-  }
-}
-
-/* The row's own picture keeps to the same spot while it fades. */
-:root:active-view-transition-type(open)::view-transition-old(thread-morph) {
-  animation: fade-out 160ms var(--ease-out) both, hold-row var(--morph) var(--ease-drawer) both;
-}
-
-@keyframes hold-row {
-  to {
-    object-position: calc(var(--gutter) - 36px) top;
-  }
-}
-
-@keyframes release-row {
-  from {
-    object-position: calc(var(--gutter) - 36px) top;
-  }
-}
-
-@keyframes release-column {
-  to {
-    object-position: calc(36px - var(--gutter)) top;
-  }
-}
-
-/* Closing: the panel lingers a moment as it shrinks, then the row is there. */
-:root:active-view-transition-type(close)::view-transition-old(thread-morph) {
-  animation: fade-out 240ms var(--ease-out) both, release-column var(--morph) var(--ease-drawer) both;
-}
-
-:root:active-view-transition-type(close)::view-transition-new(thread-morph) {
-  animation: fade-in 260ms var(--ease-out) 160ms both, release-row var(--morph) var(--ease-drawer) both;
-}
-
-/* One panel giving way to another, or a thread to its files: the old one
-   blurs out as the new one comes into focus from just below. The blur hides
-   the moment both are on screen. */
-:root:active-view-transition-type(switch)::view-transition-old(thread-morph),
-:root:active-view-transition-type(switch)::view-transition-old(settings-panel) {
-  animation: blur-out 180ms var(--ease-out) both;
-}
-
-:root:active-view-transition-type(switch)::view-transition-new(thread-morph) {
-  animation: focus-in 340ms var(--ease-out) 40ms both;
-}
-
-/* Settings opens from the control that opened it, in the corner. */
-::view-transition-new(settings-panel) {
-  transform-origin: 100% 0;
-  animation: pop-in 320ms var(--ease-out) both;
-}
-
-::view-transition-old(settings-panel) {
-  animation: fade-out 180ms var(--ease-out) both;
-}
-
-/* The rest of the window only cross-fades. */
-::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 220ms;
-  animation-timing-function: var(--ease-out);
+  animation: fade-in 210ms cubic-bezier(0.25, 0.6, 0.3, 1) both;
 }
 
 @keyframes fade-in {
@@ -1833,25 +1933,10 @@ button.update-pill:active {
   }
 }
 
-@keyframes blur-out {
-  to {
-    opacity: 0;
-    filter: blur(var(--blur));
-  }
-}
-
 @keyframes focus-in {
   from {
     opacity: 0;
     transform: translateY(var(--rise));
-    filter: blur(var(--blur));
-  }
-}
-
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
     filter: blur(var(--blur));
   }
 }
@@ -1880,8 +1965,7 @@ button.update-pill:active {
 /* A thread is printed onto the list and erased from it by the window's own
    lamps. A block of lit lamps crosses the row: arriving, the row appears in
    its wake, left to right; deleted, the row disappears ahead of it, right to
-   left, the same path back. The lamps are the backdrop's, on the same grid,
-   which is why the block is drawn fixed to the window.
+   left, the same path back. The grid stays anchored to the window while the rows move.
 
    --sweep runs from 0 to 1.22: the block is 22% of the row wide, so it needs
    that much more travel to leave the far edge. It is the one number animated;
@@ -1980,21 +2064,6 @@ button.update-pill:active {
   clip-path: inset(0 calc(var(--lead) * 100%) 0 0);
 }
 
-/* A thread deleted while it is open is wiped the same way, right to left. */
-:root:active-view-transition-type(delete)::view-transition-old(thread-morph) {
-  animation: wipe-away var(--morph) var(--ease-in-out) both;
-}
-
-@keyframes wipe-away {
-  from {
-    clip-path: inset(0 0 0 0);
-  }
-
-  to {
-    clip-path: inset(0 100% 0 0);
-  }
-}
-
 /* The agent's running commentary only fades: it changes too often to move. */
 .transcript[data-ready] .tasks,
 .transcript[data-ready] .steps,
@@ -2009,11 +2078,10 @@ button.update-pill:active {
 
 /* Each word of the conversation comes into focus as it is said. */
 .word {
-  transition: opacity 320ms var(--ease-out), filter 320ms var(--ease-out);
+  transition: opacity 150ms ease-out;
 
   @starting-style {
     opacity: 0;
-    filter: blur(var(--blur));
   }
 }
 
@@ -2061,7 +2129,7 @@ button.update-pill:active {
     --row-pressed: none;
   }
 
-  .board {
+  .shell:not([data-ready]) .board {
     animation-name: fade-in;
   }
 
@@ -2075,12 +2143,21 @@ button.update-pill:active {
     animation-delay: 0ms !important;
   }
 
-  .status-dot::after {
+  .voice:not(.is-off) .talk::before,
+  .voice:not(.is-off) .talk::after,
+  .status-dot::after,
+  .pulse, .spinner {
     animation: none;
   }
 
-  .voice-label {
-    transition: none;
+  .shell[data-ready]:not(.docked), .talk-symbol > *, .talk-key .icon { transition: none; }
+
+  .talk:hover, .row:is(:hover, :focus-visible) > .icon {
+    transform: none;
+  }
+
+  .guide[open] {
+    animation-name: fade-in;
   }
 
   /* No sweep and no lamps: a thread fades in, and a deleted one fades out. */

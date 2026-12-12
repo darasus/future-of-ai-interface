@@ -1,6 +1,10 @@
 import type { Html } from "@effect/ui/html"
 
 const paths = {
+  expand: ["M9 4H4v5", "M15 4h5v5", "M4 15v5h5", "M20 15v5h-5"],
+  shrink: ["M4 9h5V4", "M15 4v5h5", "M9 20v-5H4", "M15 20v-5h5"],
+  guide: ["M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
   board: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   plus: ["M12 5v14", "M5 12h14"],
   settings: ["M4 7h10", "M18 7h2", "M4 17h2", "M10 17h10", "M16 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4z", "M8 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4z"],

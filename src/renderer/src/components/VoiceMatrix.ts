@@ -1,13 +1,9 @@
 import { Mount } from "@effect/ui"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
 import { type Spectrum, VoiceClient } from "../voice/VoiceClient.ts"
 
 const State = Schema.Literals(["off", "connecting", "live"])
 type State = typeof State.Type
-
-/** One lamp of the matrix and the gap beside it, in CSS pixels. */
-const LAMP = 4
-const PITCH = 6
 
 /** The range of pitch shown, from the centre of the display out to its edges. */
 const LOW_HZ = 90
@@ -42,176 +38,304 @@ const bandLevel = (bands: Uint8Array | null, binHz: number, from: number, to: nu
   return clamp(Math.pow(clamp((average - 0.24) / 0.6), 1.5))
 }
 
-/**
- * Runs a dot-matrix display on a canvas until the returned function is called.
- *
- * Only lit lamps are drawn. The unlit ones are the window's own backdrop, a
- * grid of the same lamps on the same pitch (`body::after` in the stylesheet),
- * so the display is the part of the window that lights up. For the two to
- * line up, the canvas starts at the window's left edge and its bottom edge
- * sits a whole number of lamps above the window's.
- *
- * Idle, a slow swell rests on the middle row. While a session connects, a
- * pulse sweeps across. Live, each column is a slice of pitch, low in the
- * centre and high at the edges, and it stands as tall as that pitch is loud:
- * your voice in the text colour, the assistant's in the accent. The lamp at
- * the top of each column hangs for a moment after the sound drops.
- */
-const runMatrix = (canvas: HTMLCanvasElement, state: () => State, read: () => Spectrum): () => void => {
-  const context = canvas.getContext("2d")
-  if (context === null) return () => undefined
+const { sin, cos, abs, sqrt, round, max, min, exp } = Math
 
-  const styles = getComputedStyle(canvas)
-  const mine = styles.getPropertyValue("--text").trim() || "#eceef4"
-  const theirs = styles.getPropertyValue("--blue").trim() || "#4f8dff"
+/** Stable grain, so a change of light doesn't make every pixel flicker. */
+const grain = (x: number, y: number) => {
+  const hash = Math.imul(x, 374761393) + Math.imul(y, 668265263)
+  const value = Math.imul(hash ^ (hash >>> 13), 1274126177)
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296
+}
+
+const ramp = (colors: number[][]) => Array.from({ length: 256 }, (_, i) => {
+  const index = i / 255 * (colors.length - 1)
+  const start = Math.min(colors.length - 2, Math.floor(index))
+  const rgb = colors[start]!.map((a, k) => round(a + (colors[start + 1]![k]! - a) * (index - start)))
+  return rgb
+})
+
+// Keep the shadowed side graphite. Only the ridges of the brighter
+// bands catch the blue light, which fades to silver as the user speaks.
+const graphite = ramp([
+  [9, 9, 10], [23, 23, 25], [41, 42, 45], [66, 69, 75],
+  [90, 100, 116], [103, 151, 221], [162, 202, 255], [240, 246, 255]
+])
+const silver = ramp([
+  [12, 12, 13], [50, 50, 53], [102, 105, 110], [181, 185, 193], [250, 251, 253]
+])
+
+// Blend between the two palettes as the mic level rises. In particular,
+// a little room noise should never flip the entire sphere to white.
+const palettes = Array.from({ length: 17 }, (_, step) =>
+  graphite.map((rgb, i) => {
+    const color = rgb.map((channel, k) => round(channel + (silver[i]![k]! - channel) * step / 16))
+    return `rgb(${color.join(",")})`
+  })
+)
+
+const BANDS = 64
+
+// Use the sphere's smoothed spectrum, so the button beats in time with
+// the display without sampling either audio analyser a second time.
+const drawMeter = (
+  ctx: CanvasRenderingContext2D,
+  bands: Float32Array,
+  connecting: boolean,
+  speaking: boolean,
+  time: number
+) => {
+  ctx.clearRect(0, 0, 27, 27)
+  ctx.fillStyle = speaking ? "#d4e5ff" : "#86bdff"
+  for (let column = 0; column < 7; column++) {
+    const center = 1 - abs(column - 3) / 4
+    const level = bands[8 * column + 5]!
+    const pulse = (1 + sin(time * (connecting ? 8 : 3.2) - column * 0.96)) / 2
+    const height = center * (connecting ? 2.8 * pulse : 0.28 + pulse * 0.86 + 4 * level)
+    for (let row = -3; row <= 3; row++) {
+      ctx.globalAlpha = clamp(height + 1 - abs(row))
+      ctx.fillRect(column * 4, 12 + row * 4, 3, 3)
+    }
+  }
+}
+
+const runMatrix = (
+  canvas: HTMLCanvasElement,
+  state: () => State,
+  read: () => Spectrum,
+  reportSpeaking: (active: boolean) => void
+) => {
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return () => undefined
+
   const still = matchMedia("(prefers-reduced-motion: reduce)")
-
-  let columns = 0
-  let rows = 0
-  let levels = new Float32Array(0)
-  let peaks = new Float32Array(0)
-  /** 0 where the column last showed your voice, 1 where it showed the assistant's. */
-  let speaker = new Uint8Array(0)
-
+  let meter: CanvasRenderingContext2D | null = null
+  let width = 0
+  let height = 0
+  let lastFrame = 0
+  let lastMode: State | undefined
+  let speaking = false
+  let lastReply = -Infinity
+  let input = 0
+  let output = 0
+  let connecting = 0
+  const bands = new Float32Array(BANDS)
   const resize = () => {
-    const ratio = window.devicePixelRatio || 1
-    canvas.width = Math.round(canvas.clientWidth * ratio)
-    canvas.height = Math.round(canvas.clientHeight * ratio)
-    context.setTransform(ratio, 0, 0, ratio, 0, 0)
-    const fit = (size: number) => Math.max(1, Math.floor((size + PITCH - LAMP) / PITCH))
-    const nextColumns = fit(canvas.clientWidth)
-    // An odd number of rows, so there is a middle one to grow from.
-    rows = fit(canvas.clientHeight)
-    if (rows % 2 === 0) rows -= 1
-    if (nextColumns !== columns) {
-      columns = nextColumns
-      levels = new Float32Array(columns)
-      peaks = new Float32Array(columns)
-      speaker = new Uint8Array(columns)
+    // All geometry is pixel art. One backing pixel per CSS pixel is enough
+    // even on Retina displays, and keeps the full-width canvas inexpensive.
+    if (canvas.clientWidth === width && canvas.clientHeight === height) return
+    width = canvas.width = canvas.clientWidth
+    height = canvas.height = canvas.clientHeight
+    // Changing the backing size clears it. Paint before the browser can
+    // capture a blank canvas for a panel transition.
+    draw(performance.now())
+    lastFrame = performance.now()
+    lastMode = state()
+  }
+
+  const sample = (mode: State, time: number, dt: number) => {
+    const spectrum = mode === "live" ? read() : null
+    const follow = (level: number, target: number) =>
+      target + (level - target) * exp(-dt / (target > level ? 50 : 235))
+    let yours = 0
+    let reply = 0
+    for (let i = 0; i < BANDS; i++) {
+      const from = i / BANDS
+      const to = (i + 1) / BANDS
+      const mic = spectrum ? bandLevel(spectrum.input, spectrum.binHz, from, to) : 0
+      const speaker = spectrum ? bandLevel(spectrum.output, spectrum.binHz, from, to) : 0
+      bands[i] = follow(bands[i]!, max(mic, speaker))
+      yours = max(yours, mic)
+      reply = max(reply, speaker)
+    }
+    input = follow(input, yours)
+    output = follow(output, reply)
+    // The output meter follows actual playback. Transcript deltas can
+    // arrive well before the corresponding audio reaches the speakers.
+    if (reply > 0.06) lastReply = time
+    if (!spectrum) lastReply = -Infinity
+    const active = time - lastReply < 360
+    if (active !== speaking) {
+      speaking = active
+      reportSpeaking(active)
     }
   }
 
-  const draw = (time: number, mode: State) => {
-    const width = canvas.clientWidth
-    const height = canvas.clientHeight
-    context.clearRect(0, 0, width, height)
-    if (columns === 0 || rows <= 0) return
+  const draw = (time: number) => {
+    if (!width || !height) return
+    const dock = height < 100
+    const t = still.matches ? 0 : time / 1000
+    const energy = max(input, output)
+    const micLight = clamp((input - output - 0.04) * 1.65)
+    const pulse = sin(t * 1.5)
+    const cx = round(width / 2)
+    const cy = round(height / 2)
+    const baseRadius = dock ? 0 : min(width * 0.23, height * 0.345, 160)
+    const radius = baseRadius *
+      (1 + (still.matches ? 0 : 0.009 * pulse + energy * 0.042))
+    ctx.clearRect(0, 0, width, height)
 
-    // Flush with the left and bottom edges, where the backdrop's grid starts.
-    const left = 0
-    const top = height - (rows * PITCH - (PITCH - LAMP))
-    const half = (rows - 1) / 2
-    const centre = (columns - 1) / 2
-    const spectrum = mode === "live" ? read() : null
-    const drift = still.matches ? 0 : time
-
-    for (let column = 0; column < columns; column++) {
-      const fromCentre = centre === 0 ? 0 : Math.abs(column - centre) / centre
-      let target = 0
-      if (spectrum !== null) {
-        const step = centre === 0 ? 1 : 1 / centre
-        const yours = bandLevel(spectrum.input, spectrum.binHz, fromCentre, fromCentre + step)
-        const reply = bandLevel(spectrum.output, spectrum.binHz, fromCentre, fromCentre + step)
-        target = Math.max(yours, reply)
-        if (target > 0.05) {
-          speaker[column] = reply > yours ? 1 : 0
-        } else if ((levels[column] ?? 0) < 0.03) {
-          // Silence belongs to nobody: the resting line goes back to neutral.
-          speaker[column] = 0
+    if (!dock) {
+      // Sparse motes around the silhouette, with a few bright cross-shaped pixels.
+      for (let i = 0; i < width * 0.38; i++) {
+        const x = round(width * grain(i, 2))
+        const y = round(height * grain(i, 3) + sin(i + t * 0.5) * 4)
+        const bright = grain(i, 4)
+        ctx.globalAlpha = clamp(sin(y / height * Math.PI)) * (0.32 + 0.16 * sin(i + t)) * bright
+        ctx.fillStyle = bright > 0.982 ? "#86bafa" : "#bcbcc2"
+        if (bright > 0.982) {
+          ctx.fillRect(x - 3, y, 7, 1)
+          ctx.fillRect(x, y - 3, 1, 7)
+        } else {
+          const size = bright > 0.7 ? 2 : 1
+          ctx.fillRect(x, y, size, size)
         }
-      } else if (mode === "connecting") {
-        const head = (drift / 1100) % 1
-        const position = columns === 1 ? 0 : column / (columns - 1)
-        const distance = Math.abs(position - head)
-        target = clamp(1 - Math.min(distance, 1 - distance) * 8) * 0.75
-        speaker[column] = 1
-      } else {
-        // A swell in the middle of the window that settles to a single line
-        // well before the edges.
-        const swell = Math.pow(Math.cos((fromCentre * Math.PI) / 2), 2)
-        target = swell *
-          (0.16 + 0.1 * Math.sin(column * 0.21 + drift * 0.0011) + 0.07 * Math.sin(column * 0.057 - drift * 0.0017))
-        speaker[column] = 0
-      }
-
-      // Sound arrives at once and leaves slowly, as it does on a real meter.
-      const current = levels[column] ?? 0
-      const level = current + (target - current) * (target > current ? 0.6 : 0.14)
-      levels[column] = level
-      const peak = Math.max(level, (peaks[column] ?? 0) - 0.014)
-      peaks[column] = peak
-
-      const lit = Math.round(level * half)
-      const hung = Math.round(peak * half)
-      const x = left + column * PITCH
-      // The line thins out toward the edges of the window instead of stopping there.
-      const reach = 1 - Math.pow(fromCentre, 3) * 0.8
-      // A resting line is quiet; it brightens as soon as there is sound on it.
-      const presence = mode === "off" ? 0.3 : 0.45 + 0.55 * clamp(level * 5)
-      context.fillStyle = speaker[column] === 1 ? theirs : mine
-      for (let row = half - Math.max(lit, hung); row <= half + Math.max(lit, hung); row++) {
-        const distance = Math.abs(row - half)
-        let alpha = 0
-        if (distance <= lit) {
-          // Brightest in the middle, dimmer toward the tip.
-          alpha = presence * (1 - (distance / (half + 1)) * 0.55)
-        } else if (mode === "live" && distance === hung) {
-          alpha = 0.5
-        }
-        if (alpha === 0) continue
-        context.globalAlpha = alpha * reach
-        context.fillRect(x, top + row * PITCH, LAMP, LAMP)
       }
     }
-    context.globalAlpha = 1
+
+    // Project successive rows of a rippling surface. Low frequencies sit
+    // closest to the sphere. The front and rear rows travel at different speeds.
+    // Both surfaces share a pixel lattice. The first free column is always
+    // one pitch past the last solid pixel, even as the sphere breathes.
+    const pitch = dock || width >= 1200 ? 4 : 3
+    const edge = Math.floor(radius / pitch) * pitch
+    const light = palettes[round(micLight * 16)]!
+    const amplitude = dock ? height * 0.16 : min(68, height * 0.155)
+    const depth = dock ? 6 : 16
+    for (let x = cx % pitch; x < width; x += pitch) {
+      const dx = x - cx
+      if (!dock && abs(dx) <= edge) continue
+      // Bring the whole sheet to a single tangent at the equator. Taper
+      // the audio displacement too, so loud notes cannot pull it apart.
+      const reach = dock ? 1 : clamp((abs(dx) - radius) / (radius * 1.15))
+      const spread = reach * reach * (3 - 2 * reach)
+      const distance = clamp((abs(dx) - radius) / max(1, cx - radius))
+      const index = distance * (BANDS - 1)
+      const bin = Math.floor(index)
+      const sound = bands[bin]! + (bands[Math.ceil(index)]! - bands[bin]!) * (index - bin)
+      const phase = dx / max(48, width * 0.064)
+      const sweep = connecting * max(0, 1 - abs(distance - (0.5 - 0.5 * cos(t * 4))) * 5)
+      const power = clamp(sound + sweep * 0.7)
+      const envelope = 0.25 + 0.75 * sin(distance * Math.PI * 0.84)
+      // Draw the two halves from the outside in, leaving the central
+      // strand on top where several rows converge on the same pixel.
+      for (let row = depth * 2; row >= 0; row--) {
+        const z = (row % 2 === 0 ? row : -row - 1) / (2 * depth)
+        const wave = 0.63 * sin(phase + t * 0.65 + z * 2.4) +
+          0.34 * sin(phase * 1.84 - t * 0.47 - z * 2) + 0.16 * sin(phase * 0.55 + t)
+        const offset = wave * envelope + z * (0.68 + (still.matches ? 0 : power * 1.15))
+        const y = cy + round(amplitude * spread * offset)
+        const focus = 1 - abs(z)
+        const brightness = (0.09 + focus ** 3 * 0.48 + power * 0.44) * (1 - 0.66 * distance ** 3)
+        const alpha = clamp(brightness * (0.68 + grain(x, row) * 0.32))
+        if (row === 0) {
+          ctx.globalAlpha = 1 - spread * (1 - alpha)
+          ctx.fillStyle = light[round(211 - 23 * spread)]!
+          ctx.fillRect(x - 1, y - 1, pitch - 1, pitch - 1)
+        } else {
+          ctx.globalAlpha = alpha * spread * (dock ? 1 : pitch / 5)
+          ctx.fillStyle = z < 0 ? "#828388" : "#a5a6aa"
+          ctx.fillRect(x - 1, y - 1, 2, 2)
+        }
+      }
+    }
+
+    if (!dock) {
+      ctx.globalAlpha = 1
+      const count = Math.ceil(radius * 1.3 / pitch)
+      const turn = t * 0.24
+      const angleCos = cos(turn)
+      const angleSin = sin(turn)
+      // Sample the front hemisphere on a square lattice. Warp the latitude
+      // with the rotating surface normal to curl the bands around the limb.
+      for (let j = -count; j <= count; j++) {
+        for (let i = -count; i <= count; i++) {
+          const x = i * pitch / radius
+          const y = j * pitch / radius
+          const r2 = x * x + y * y
+          const noise = grain(i, j)
+          const px = cx + i * pitch - 1
+          const py = cy + j * pitch - 1
+          if (r2 > 1) {
+            if (abs(y) < 0.1 || noise < 0.68 + (r2 - 1) * 0.65) continue
+            ctx.fillStyle = palettes[0]![round(30 + grain(j, i) * 125 * (1.5 - r2))]!
+            ctx.fillRect(px, py, pitch - 1, pitch - 1)
+            continue
+          }
+          const z = sqrt(1 - r2)
+          const u = x * angleCos + z * angleSin
+          const v = z * angleCos - x * angleSin
+          const swirl = y + 0.24 * sin(3 * u + 2 * y + turn) +
+            0.19 * cos(4 * v - y * 3) + 0.08 * sin(u * 7 - v * 3 + turn * 2)
+          const band = sin(swirl * 8 + 1.8 * cos(u * 4 + y * 3) + turn * 3)
+          const detail = sin(swirl * 31 + 1.5 * band + turn * 4)
+          const sheen = max(0, -0.5 * x - 0.74 * y + 0.45 * z)
+          const rim = (1 - z) ** 2
+          const scan = connecting * max(0, 1 - 4 * abs(y - sin(t * 4)))
+          const value = 0.16 + 0.46 * sheen ** 2 + 0.48 * rim +
+            0.16 * band + 0.07 * detail + 0.21 * (noise - 0.45) +
+            0.13 * energy + 0.05 * output + 0.14 * scan
+          // Carry the strand into the rotating surface and let it dissolve
+          // into the shading instead of ending at the outline.
+          const inset = (edge - abs(i * pitch)) / radius
+          const bend = inset * inset * sin(t * 0.65 + x * 2) * 1.6
+          const seam = clamp(1 - inset * 3) * clamp(1 - abs(y - bend) / (0.045 + inset * 0.35))
+          ctx.fillStyle = light[round(clamp(value + (0.83 - value) * seam) * 255)]!
+          const size = pitch - 1
+          ctx.fillRect(px, py, size, size)
+        }
+      }
+    }
+    ctx.globalAlpha = 1
   }
 
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   resize()
-
-  let frame = 0
   let request = 0
   const tick = (time: number) => {
     request = requestAnimationFrame(tick)
     const mode = state()
-    // Only a live session needs every frame; the idle wave is slow.
-    if (mode !== "live" && frame++ % 2 !== 0) return
-    draw(time, mode)
+    const dt = time - lastFrame
+    if (mode === "off") meter = null
+    else if (!meter?.canvas.isConnected) {
+      meter = canvas.closest(".voice")?.querySelector<HTMLCanvasElement>(".talk-meter")?.getContext("2d") ?? null
+    }
+    if (mode === lastMode) {
+      if (still.matches && mode !== "live") return
+      if (document.hidden || dt < 14) return
+    }
+    if (mode === "live" || input > 0.001 || output > 0.001 || speaking) {
+      sample(mode, time, still.matches && mode !== "live" ? Infinity : dt)
+    }
+    const target = mode === "connecting" && !still.matches ? 1 : 0
+    connecting = target + (connecting - target) * exp(-dt / 145)
+    if (meter) drawMeter(meter, bands, mode === "connecting", speaking, still.matches ? 0 : time / 1000)
+    draw(time)
+    lastFrame = time
+    lastMode = mode
   }
   request = requestAnimationFrame(tick)
-
   return () => {
     cancelAnimationFrame(request)
     observer.disconnect()
   }
 }
 
-/**
- * Draws the voice display on a canvas for as long as it is on screen. The
- * display follows `state` and, while a session is live, the sound of both
- * voices, read from `VoiceClient` every frame.
- */
 export const DrawVoice = Mount.makeStream(
   "DrawVoice",
   { args: { state: State } },
   (node: HTMLCanvasElement, args, changes) =>
-    Stream.unwrap(
-      Effect.gen(function*() {
-        const voice = yield* VoiceClient
-        let state: State = args.state
-        yield* Effect.acquireRelease(
-          Effect.sync(() => runMatrix(node, () => state, voice.spectrum)),
-          (stop) => Effect.sync(stop)
-        )
-        return changes.pipe(
-          Stream.tap((next) =>
-            Effect.sync(() => {
-              state = next.state
-            })
-          ),
-          Stream.drain
-        )
-      })
-    )
+    Stream.unwrap(Effect.gen(function*() {
+      const voice = yield* VoiceClient
+      let state = args.state
+      return Stream.callback<boolean>((queue) =>
+        Effect.gen(function*() {
+          yield* Effect.acquireRelease(
+            Effect.sync(() => runMatrix(node, () => state, voice.spectrum, (active) => Queue.offerUnsafe(queue, active))),
+            (stop) => Effect.sync(stop)
+          )
+          yield* changes.pipe(Stream.runForEach((next) => Effect.sync(() => { state = next.state })))
+        })
+      )
+    }))
 )

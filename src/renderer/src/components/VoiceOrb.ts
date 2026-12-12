@@ -4,12 +4,14 @@ import { Effect, Layer, Schema, Stream } from "effect"
 import { appEvent } from "../services/Bridge.ts"
 import { VoiceClient, type VoiceEvent } from "../voice/VoiceClient.ts"
 import { Icon } from "./icons.ts"
+import { RollTranscript } from "./mounts.ts"
 import { DrawVoice } from "./VoiceMatrix.ts"
 
 const Role = Schema.Literals(["user", "assistant"])
 
 export const VoiceOrbMessage = UiSchema.TaggedEnum({
   ClickedOrb: {},
+  Speaking: { active: Schema.Boolean },
   PressedSpace: {},
   HeldSpace: {},
   SucceededStartVoice: {},
@@ -25,6 +27,7 @@ export const VoiceOrbMessage = UiSchema.TaggedEnum({
 
 /** What the conversation asks of the rest of the window. */
 export const VoiceOrbEvents = UiSchema.TaggedEnum({
+  Toggled: { setup: Schema.Boolean },
   /** Put this thread on screen, or the list when there is none. */
   RequestedShow: { threadId: Schema.NullOr(Schema.String) }
 })
@@ -79,10 +82,10 @@ const toolLabels: Record<string, string> = {
   read_thread: "Reading a thread",
   message_thread: "Messaging a thread",
   stop_thread: "Stopping a thread",
-  answer_approval: "Answering a request",
-  answer_question: "Passing on your answer",
-  app_update: "Checking for updates",
-  set_permissions: "Changing permissions",
+  answer_approval: "Sending decision",
+  answer_question: "Sending answer",
+  app_update: "Checking updates",
+  set_permissions: "Setting permissions",
   set_intelligence: "Choosing a model",
   open_thread: "Opening a thread",
   close_thread: "Back to the list",
@@ -91,8 +94,8 @@ const toolLabels: Record<string, string> = {
   remember: "Remembering",
   forget: "Forgetting",
   thread_changes: "Looking at the changes",
-  answer_plan: "Passing on your decision",
-  set_budget: "Setting a spending limit",
+  answer_plan: "Sending decision",
+  set_budget: "Setting budget",
   undo_thread: "Undoing changes"
 }
 
@@ -120,8 +123,13 @@ const SHOWN_WORDS = 48
 const VoiceOrbDef = Html.component({
   name: "VoiceOrb",
   /** The thread open in the window, or `null` when the list or settings is showing. */
-  props: Schema.Struct({ openThreadId: Schema.NullOr(Schema.String) }),
+  props: Schema.Struct({
+    openThreadId: Schema.NullOr(Schema.String),
+    needsKey: Schema.Boolean,
+    settingsOpen: Schema.Boolean
+  }),
   model: Schema.Struct({
+    speaking: Schema.Boolean,
     state: Schema.Literals(["off", "connecting", "live"]),
     // Each stretch of speech keeps its number, so its words keep their place
     // in the running line as older stretches drop off the front.
@@ -135,16 +143,21 @@ const VoiceOrbDef = Html.component({
 })
 
 /** Starts a conversation, or ends the one in progress. A click and Space both do this. */
-const toggle = VoiceOrbDef.update(($) =>
-  $.model.state === "off"
-    ? $.evolve({ state: "connecting" as const, error: null, lines: [], activity: "" }).run(StartVoice.make())
-    : $.evolve({ state: "off" as const }).run(StopVoice.make())
-)
+const toggle = VoiceOrbDef.update(($) => {
+  if ($.model.state !== "off") {
+    return $.evolve({ state: "off" as const }).emit(VoiceOrbEvents.Toggled({ setup: false })).run(StopVoice.make())
+  }
+  if ($.props.needsKey) return $.emit(VoiceOrbEvents.Toggled({ setup: true }))
+  return $.evolve({ state: "connecting" as const, speaking: false, error: null, lines: [], activity: "" })
+    .emit(VoiceOrbEvents.Toggled({ setup: false }))
+    .run(StartVoice.make())
+})
 
 export const VoiceOrbNoDeps = VoiceOrbDef.make({
-  init: () => ({ state: "off" as const, lines: [], spoken: 0, activity: "", error: null }),
+  init: () => ({ speaking: false, state: "off" as const, lines: [], spoken: 0, activity: "", error: null }),
   update: {
     ClickedOrb: toggle,
+    Speaking: ($, { active }) => $.evolve({ speaking: active }),
     PressedSpace: toggle,
     // Holding the key changes nothing. It is still a message, so that the
     // repeats are cancelled too and do not press whichever button has focus.
@@ -154,7 +167,8 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
     // Being heard is what "live" means to the person talking. The other side
     // may still be connecting; what they say until then is kept for it.
     OpenedMicrophone: ($) => $.evolve({ state: "live" as const }),
-    StartedSession: ($) => $.evolve({ state: "live" as const }),
+    // Only the microphone event confirms that a person can be heard.
+    StartedSession: ($) => $.model,
     Heard: ($, { delta, role }) => {
       const last = $.model.lines.at(-1)
       const lines = last?.role === role
@@ -203,42 +217,51 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
         word
       }))
     ).slice(-SHOWN_WORDS)
-    const label = model.state === "off"
-      ? "Press space to talk"
+    const idle = model.state === "off"
+    const setup = idle && h.props.needsKey
+    const addingKey = setup && h.props.settingsOpen
+    const action = setup ? "Set up voice" : idle ? "Start talking" : model.state === "connecting" ? "Cancel" : "Stop talking"
+    const label = idle
+      ? action
       : model.state === "connecting"
       ? "Connecting"
-      : model.activity !== ""
-      ? model.activity
-      : "Listening"
-    return h.div.class("voice", `is-${model.state}`)
+      : model.speaking
+      ? "Speaking"
+      : model.activity || "Listening"
+    return h.div.class("voice", `is-${model.state}`, !idle && model.speaking && "is-speaking")
       .onMount(TrackScreen({ threadId: h.props.openThreadId }).pipe(Mount.map((never) => never)))
       .children(
-      h.button.class("voice-screen").attrs({
-        type: "button",
-        "aria-pressed": String(model.state !== "off"),
-        "aria-label": model.state === "off" ? "Start talking" : "Stop talking",
-        "aria-keyshortcuts": "Space",
-        title: model.state === "off" ? "Start talking (Space)" : "Stop talking (Space)"
-      }).on("click", VoiceOrbMessage.ClickedOrb()).children(
-        h.canvas.class("voice-matrix").attr("aria-hidden", "true")
-          .onMount(DrawVoice({ state: model.state }).pipe(Mount.map((never) => never)))
-      ),
-      model.error !== null
-        ? h.div.class("voice-error").attrs({ role: "alert", title: model.error }).children(
+        h.button.class("voice-screen").attrs({
+          type: "button", tabindex: "-1", "aria-label": action, "aria-keyshortcuts": "Space"
+        }).disabled(addingKey).on("click", VoiceOrbMessage.ClickedOrb()).children(
+          h.canvas.class("voice-matrix").onMount(
+            DrawVoice({ state: model.state }).pipe(Mount.map((active) => VoiceOrbMessage.Speaking({ active })))
+          )
+        ),
+        !idle && words.length > 0 &&
+          h.div.class("ticker").attrs({ role: "log", "aria-live": "off", "aria-label": "Conversation" }).children(
+            h.div.class("ticker-run").onMount(RollTranscript({}).pipe(Mount.map((never) => never))).children(
+              ...words.map((entry) => h.span.key(entry.key).class("word", `is-${entry.role}`).children(`${entry.word} `))
+            )
+          ),
+        addingKey
+          ? h.p.class("setup-hint").children("Save your OpenAI API key to enable voice.")
+          : h.button.class("talk", label === model.activity && "is-working").attrs({
+            type: "button", "aria-label": idle ? action : `${label}, ${action}`, "aria-keyshortcuts": "Space"
+          }).on("click", VoiceOrbMessage.ClickedOrb()).children(
+            h.span.class("talk-symbol").attr("aria-hidden", "true").children(
+              Icon(h, "mic"),
+              h.canvas.class("talk-meter").attrs({ width: "27", height: "27" })
+            ),
+            h.span.class("talk-label").attr("role", "status").children(h.span.key(label).children(label)),
+            h.kbd.class("talk-key").children(Icon(h, "stop"), h.span("Space"))
+          ),
+        model.error !== null && h.div.class("voice-error").attrs({ role: "alert", title: model.error }).children(
           h.p(model.error),
           h.button.class("icon-btn").attrs({ type: "button", "aria-label": "Dismiss" })
             .on("click", VoiceOrbMessage.ClickedDismiss()).children(Icon(h, "close"))
         )
-        : h.div.class("voice-line").children(
-          h.span.class("voice-label").children(model.state !== "off" && h.span.class("live-dot"), label),
-          // Newest words sit at the right edge; older ones run off to the left and fade.
-          h.div.class("ticker").attrs({ role: "log", "aria-live": "off", "aria-label": "Conversation" }).children(
-            h.div.class("ticker-run").children(
-              ...words.map((entry) => h.span.key(entry.key).class("word", `is-${entry.role}`).children(`${entry.word} `))
-            )
-          )
-        )
-    )
+      )
   }
 })
 

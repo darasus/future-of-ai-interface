@@ -5,7 +5,7 @@ export const statusLabel: Record<ThreadStatus, string> = {
   idle: "Queued",
   running: "Working",
   waiting: "Needs you",
-  done: "Ready",
+  done: "Done",
   error: "Failed"
 }
 
