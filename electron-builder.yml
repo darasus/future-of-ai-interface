@@ -10,6 +10,7 @@ directories:
   output: release
 # The bundles electron-vite writes, and the production dependencies, which
 # electron-builder adds on its own. Nothing else from the repository ships.
+afterPack: scripts/package-native.cjs
 files:
   - out/**
   - package.json

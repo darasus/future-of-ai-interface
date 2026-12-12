@@ -4,7 +4,10 @@ A desktop app for running Claude coding agents by voice. Each piece of work is a
 working in a folder on your Mac. You start, steer, approve and stop threads by talking; the screen is
 for reading what they are doing and what they made.
 
-![The board with a pixel voice display, a thread waiting for approval, an active thread and three finished threads](docs/board.png)
+The window uses [Rust and GPUI](native/README.md). Installed copies keep the same threads,
+settings and voice services when you update. Use `pnpm native` to run a separate development copy.
+
+![The board with a pixel voice display, a thread waiting for approval, an active thread and three finished threads](native/preview.png)
 
 There are no text boxes and no buttons for directing a thread. Press Space, say what you want, and a
 voice assistant turns it into work for an agent, then tells you when the agent finishes or needs you.
@@ -15,8 +18,8 @@ voice assistant turns it into work for an agent, then tells you when the agent f
   a line; a thread that needs you comes to the top.
 - **Reads you what matters.** When a thread wants to run a command or has a question, the assistant says
   so and passes on your answer. Nothing is approved unless you say it.
-- **Shows the work.** Open a thread to see its task list, what it answered and the files it wrote, with
-  pages previewed as pages.
+- **Shows the work.** Read Markdown replies, expand tool inputs and outputs, and preview files.
+  Click a link to open it. Drag to select text and press ⌘C to copy, or click inline code to copy it.
 - **Knows your projects.** "In the billing project" is enough; it finds the folder.
 - **Sees your screen when asked.** "Look at this error" sends a picture of the screen with the task.
 - **Keeps threads out of each other's way.** A second thread in the same repository gets its own copy
@@ -25,9 +28,9 @@ voice assistant turns it into work for an agent, then tells you when the agent f
 - **Works from the background.** A shortcut starts a conversation from any app, and a notification
   tells you when a thread finishes or is waiting.
 
-| A thread waiting for approval | The page a thread built, previewed in the app |
+| A thread waiting for approval | A Markdown reply with clickable links and code |
 | --- | --- |
-| ![An open thread with its task list and a request to run a command, answered by saying allow it or decline it](docs/thread.png) | ![The files view of a thread, showing the landing page it wrote](docs/files.png) |
+| ![A request to run a command, answered by saying allow it or decline it](docs/thread.png) | ![A thread with a table, code sample and checklist](docs/files.png) |
 
 ## Install
 
@@ -94,7 +97,9 @@ you open it.
 
 Filter the list by status or use **Expand thread list** beside the filters to see more threads.
 Click a thread to open it. The voice controls move to the bottom of the window and your conversation
-continues. Press **Esc** or click the close button to go back to the list.
+continues. **Esc** clears a selection, leaves a file preview, then returns to the list.
+Use **Source** to see the original Markdown or HTML. HTML previews use native text, without
+page scripts, stylesheets or external resources. Choose **Show in Finder** to open the full file.
 
 ## When the window is not in front
 
@@ -139,8 +144,8 @@ need API-key authentication.
 
 An installed copy keeps itself up to date. It looks for a new version a few seconds after it starts
 and every four hours after that. A blue dot beside **More options** indicates an update.
-Open the menu to download it, see progress or restart. Settings shows the current version,
-release notes and the following update preferences.
+Open **Settings** to check for updates, see release notes, download or restart.
+You can also choose how the app handles new versions.
 
 | Setting | What happens with a new version |
 | --- | --- |

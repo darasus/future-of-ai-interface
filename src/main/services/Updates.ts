@@ -4,6 +4,7 @@ import electronUpdater from "electron-updater"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { UpdateMode, UpdateState, UpdateStatus } from "../../shared/domain.ts"
+import { native, nativeVisible } from "../native.ts"
 import { Events } from "./Events.ts"
 import { SettingsStore } from "./SettingsStore.ts"
 import { Threads } from "./Threads.ts"
@@ -105,7 +106,7 @@ export class Updates extends Context.Service<Updates, {
 
       /** Nobody is looking and nothing is working: a restart would not be noticed. */
       const quiet = () =>
-        BrowserWindow.getAllWindows().every((window) => !window.isVisible() || window.isMinimized()) &&
+        (native ? !nativeVisible : BrowserWindow.getAllWindows().every((window) => !window.isVisible() || window.isMinimized())) &&
         Effect.runSync(threads.list).every((thread) => thread.status !== "running" && thread.status !== "waiting")
 
       const download = () => {

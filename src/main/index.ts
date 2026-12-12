@@ -5,6 +5,7 @@ import * as path from "node:path"
 import { pathToFileURL } from "node:url"
 import { PREVIEW_SCHEME } from "../shared/domain.ts"
 import { EVENT_CHANNEL, RPC_CHANNEL, type RpcReply, Rpcs } from "../shared/ipc.ts"
+import { activateNative, attachNative, native } from "./native.ts"
 import { handlers, type Services as HandlerServices } from "./handlers.ts"
 import { Artifacts } from "./services/Artifacts.ts"
 import { Attention } from "./services/Attention.ts"
@@ -19,7 +20,7 @@ import { Threads } from "./services/Threads.ts"
 import { Updates } from "./services/Updates.ts"
 import { Voice } from "./services/Voice.ts"
 
-const DEV_URL = process.env.ELECTRON_RENDERER_URL
+const DEV_URL = native ? undefined : process.env.ELECTRON_RENDERER_URL
 
 // The installed app and a copy run from source are different programs that
 // would otherwise share one data folder, each keeping its own picture of the
@@ -121,6 +122,7 @@ const createWindow = () => {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
+      additionalArguments: native ? ["--gpui-engine"] : [],
       preload: path.join(import.meta.dirname, "../preload/index.cjs"),
       contextIsolation: true,
       sandbox: true,
@@ -130,7 +132,8 @@ const createWindow = () => {
       backgroundThrottling: false
     }
   })
-  window.once("ready-to-show", () => window.show())
+  if (native) attachNative(window)
+  else window.once("ready-to-show", () => window.show())
   // Links in a transcript open in the browser, never inside the app.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
@@ -149,16 +152,18 @@ const createWindow = () => {
 
 const main = async () => {
   // One installed copy at a time: a second launch brings the first to the front.
-  if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  if ((app.isPackaged || native) && !app.requestSingleInstanceLock()) {
     app.quit()
     return
   }
   app.on("second-instance", () => {
+    if (native) return activateNative()
     const [window] = BrowserWindow.getAllWindows()
     if (window === undefined) return
     if (window.isMinimized()) window.restore()
     window.focus()
   })
+  if (native) app.dock?.hide()
   await app.whenReady()
   await seedData()
   nativeTheme.themeSource = "dark"
@@ -263,10 +268,11 @@ const main = async () => {
   warmVoice()
   app.on("browser-window-focus", warmVoice)
   app.on("activate", () => {
+    if (native) return activateNative()
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit()
+    if (native || process.platform !== "darwin") app.quit()
   })
 
   let disposed = false

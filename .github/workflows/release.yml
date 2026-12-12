@@ -53,6 +53,12 @@ jobs:
       # The pnpm version pnpm-lock.yaml was written with.
       - run: npm install --global pnpm@12.23.0
       - run: pnpm install --frozen-lockfile
+      - name: Build the native window
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup override set stable
+          pnpm build:native
+          cargo test --release --locked --manifest-path native/Cargo.toml
       - name: Build and publish (macOS)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -101,6 +107,12 @@ jobs:
           pnpm typecheck
           pnpm exec electron-vite build
           pnpm exec electron-builder --mac --publish always --config.mac.notarize=$NOTARIZE "${SIGN_ARGS[@]}"
+
+      - name: Verify the signed app and native window
+        run: |
+          APP="release/mac-arm64/Future of AI Interface.app"
+          test -x "$APP/Contents/Helpers/Future of AI Interface.app/Contents/MacOS/Future of AI Interface"
+          codesign --verify --deep --strict "$APP"
 
   publish:
     needs: macos
