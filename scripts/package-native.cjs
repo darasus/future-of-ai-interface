@@ -12,7 +12,7 @@ module.exports = async ({ appOutDir, packager }) => {
   await fs.mkdir(path.join(ui, "Resources"), { recursive: true })
   const executable = path.join(ui, "MacOS", name)
   await fs.copyFile(path.resolve("native/target/release/future-of-ai-interface"), executable)
-  execFileSync("lipo", ["-verify_arch", "arm64", executable])
+  execFileSync("lipo", [executable, "-verify_arch", "arm64"])
   const plist = path.join(contents, "Info.plist")
   const read = (key) => execFileSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {encoding:"utf8"}).trim()
   const icon = read("CFBundleIconFile")
