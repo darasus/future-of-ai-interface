@@ -191,7 +191,7 @@ const reportLive = (live: boolean) => {
  * nothing to see. It rises when listening starts and falls when it stops.
  */
 const cue = (starting: boolean) => {
-  if (document.hasFocus()) return
+  if (document.hasFocus() || document.documentElement.hasAttribute("data-native-focus")) return
   try {
     const context = new AudioContext()
     const tone = context.createOscillator()

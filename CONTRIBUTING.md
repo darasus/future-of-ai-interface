@@ -9,7 +9,7 @@ larger than a fix, open an issue first so the approach can be agreed before you 
 ## Run it from source
 
 You need a Mac with Apple silicon, Node 24, pnpm 12.23.0 (the version `pnpm-lock.yaml` was written
-with), and Claude Code signed in (`claude`, then `/login`).
+with), stable Rust with Cargo on PATH for GPUI builds, and Claude Code signed in (`claude`, then `/login`).
 
 ```bash
 pnpm install
@@ -38,6 +38,7 @@ copies the installed app's threads, if there are any.
 
 | Command | What it does |
 | --- | --- |
+| `pnpm native` | Build and run the [GPUI interface](native/README.md) with its own data folder |
 | `pnpm dev` | Runs the app from source. Changes to the window reload it; changes to the main process need a restart |
 | `pnpm typecheck` | Type-checks everything |
 | `pnpm build` | Builds the production bundles into `out/`; `pnpm start` runs them |
@@ -48,6 +49,7 @@ copies the installed app's threads, if there are any.
 
 | Path | What it holds |
 | --- | --- |
+| `native/src` | Rust and GPUI window, thread viewer and service connection |
 | `src/shared` | Schemas for threads, settings and the rest, and the typed list of requests the window can make of the main process |
 | `src/main` | The Electron main process. One Effect service per concern, in `services/` |
 | `src/preload` | The sandboxed bridge exposed to the page as `window.fai` |
@@ -144,7 +146,7 @@ In the pull request, say how you tried the change and what you did not try.
 
 For maintainers.
 
-1. Bump `version` in `package.json` and commit it as `Release X.Y.Z`.
+1. Bump `version` in `package.json` and `native/Cargo.toml`, refresh `native/Cargo.lock`, and commit it as `Release X.Y.Z`.
 2. Tag the commit `vX.Y.Z` and push the tag.
 
 The release workflow (`.github/workflows/release.yml`) builds the macOS app for Apple silicon, signs

@@ -19,3 +19,13 @@ const api: PreloadApi = {
 }
 
 contextBridge.exposeInMainWorld("fai", api)
+
+if (process.argv.includes("--gpui-engine") && process.isMainFrame) {
+  contextBridge.exposeInMainWorld("nativeEngine", {
+    send: (value: unknown) => ipcRenderer.send("native:event", value),
+    listen: (handler: (data: unknown) => void) => {
+      ipcRenderer.on("native:command", (_, data) => handler(data))
+      ipcRenderer.send("native:ready")
+    }
+  })
+}

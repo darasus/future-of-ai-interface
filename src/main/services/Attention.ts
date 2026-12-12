@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Stream } from "effect"
 import { app, BrowserWindow, Notification } from "electron"
 import type { ThreadStatus, ThreadSummary } from "../../shared/domain.ts"
+import { native, nativeFocused } from "../native.ts"
 import { Events } from "./Events.ts"
 
 /** What was last known about a thread, to tell what changed. */
@@ -37,9 +38,10 @@ export class Attention extends Context.Service<Attention, {
       const shown = new Set<Notification>()
 
       const attended = () =>
-        voiceLive || BrowserWindow.getAllWindows().some((window) => !window.isDestroyed() && window.isFocused())
+        voiceLive || (native && nativeFocused) || BrowserWindow.getAllWindows().some((window) => !window.isDestroyed() && window.isFocused())
 
       const reveal = (threadId: string) => {
+        if (native) return events.publish({ _tag: "Reveal", threadId })
         const [window] = BrowserWindow.getAllWindows()
         if (window !== undefined) {
           if (window.isMinimized()) window.restore()

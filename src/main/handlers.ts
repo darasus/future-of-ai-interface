@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { BrowserWindow, dialog } from "electron"
 import type { RpcName, RpcPayload, RpcSuccess } from "../shared/ipc.ts"
+import { native } from "./native.ts"
 import { Artifacts } from "./services/Artifacts.ts"
 import { Attention } from "./services/Attention.ts"
 import { Memory } from "./services/Memory.ts"
@@ -54,7 +55,7 @@ export const handlers: Handlers = {
   "account.get": () => Threads.use((threads) => threads.account),
   "dialog.pickFolder": () =>
     Effect.promise(async () => {
-      const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const window = native ? undefined : BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
       const options = { properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory"> }
       const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
       return result.canceled ? null : result.filePaths[0] ?? null

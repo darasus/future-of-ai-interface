@@ -5,4 +5,5 @@ import "./styles.css"
 
 document.documentElement.dataset.platform = window.fai.platform
 
-Layer.launch(BrowserHost.mount(App, {}, document.getElementById("app")!)).pipe(Effect.runFork)
+if (window.nativeEngine) void import("./native.ts").then(({ run }) => run(window.nativeEngine!))
+else Layer.launch(BrowserHost.mount(App, {}, document.getElementById("app")!)).pipe(Effect.runFork)
