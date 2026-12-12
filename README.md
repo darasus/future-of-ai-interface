@@ -4,7 +4,7 @@ A desktop app for running Claude coding agents by voice. Each piece of work is a
 working in a folder on your Mac. You start, steer, approve and stop threads by talking; the screen is
 for reading what they are doing and what they made.
 
-![The board: a thread at work above the ones that have finished, and the line of lamps you talk to](docs/board.png)
+![The board with a pixel voice display, a thread waiting for approval, an active thread and three finished threads](docs/board.png)
 
 There are no text boxes and no buttons for directing a thread. Press Space, say what you want, and a
 voice assistant turns it into work for an agent, then tells you when the agent finishes or needs you.
@@ -42,16 +42,20 @@ Then:
 
 1. Download the `.dmg` from the [latest release](https://github.com/darasus/future-of-ai-interface/releases/latest)
    and drag the app to Applications.
-2. Open it, open Settings (top right) and paste your OpenAI key. It is kept in your keychain.
+2. Click **Set up voice**, paste your OpenAI key and click **Save key**. It is kept in your keychain.
 3. Press Space and allow the microphone when macOS asks.
 
 The app keeps itself up to date from then on.
 
 ## Talking to it
 
-Press Space, or click the line of lamps that runs across the window, to start talking; press it again
-to stop. The lamps show the pitch and loudness of both voices: yours in white, the assistant's in blue.
-Control+Shift+Space does the same from any other app.
+Press **Space** or click **Start talking** to begin. Press Space again to end the conversation.
+You can also click the pixel sphere or waveform. Control+Shift+Space works from any other app.
+
+The button shows when it's listening or speaking. The conversation scrolls above it in a single
+line, with your words in grey and the assistant's in soft blue.
+Open **More options** (•••) in the lower-right corner of the [voice screen](docs/voice.png) to change
+the default folder, see the voice guide or open Settings. Press **?** for voice examples or **⌘,** for Settings.
 
 You can talk straight away. The conversation takes a second or two to connect, and what you say in
 that time is kept and played to the assistant once it is there, a little faster than you said it, so it
@@ -88,7 +92,9 @@ answer; the assistant cannot answer for you. Decisions made by voice leave a lin
 transcript, and a thread running without permission prompts shows a red **Bypass** beside its name when
 you open it.
 
-Click a thread to open it. Escape, or the close button, goes back to the list.
+Filter the list by status or use **Expand thread list** beside the filters to see more threads.
+Click a thread to open it. The voice controls move to the bottom of the window and your conversation
+continues. Press **Esc** or click the close button to go back to the list.
 
 ## When the window is not in front
 
@@ -132,9 +138,9 @@ need API-key authentication.
 ## Updates
 
 An installed copy keeps itself up to date. It looks for a new version a few seconds after it starts
-and every four hours after that, and the header says so when there is something to do: **Update
-available**, **Downloading update**, then **Restart to update**. Settings has the rest: the running
-version, a button to check now, what is new in the version found, and how far the app goes on its own:
+and every four hours after that. A blue dot beside **More options** indicates an update.
+Open the menu to download it, see progress or restart. Settings shows the current version,
+release notes and the following update preferences.
 
 | Setting | What happens with a new version |
 | --- | --- |

@@ -1,6 +1,39 @@
 import { Component, Mount } from "@effect/ui"
 import { Effect, Schema, Stream } from "effect"
 
+/** Keep the last spoken word in place as the next one arrives, then glide
+ * left. The same word anchors the motion when older words are trimmed. */
+export const RollTranscript = Mount.makeStream(
+  "RollTranscript",
+  { args: {} },
+  (run: HTMLElement, _args, changes) =>
+    Stream.unwrap(Effect.gen(function*() {
+      const still = matchMedia("(prefers-reduced-motion: reduce)")
+      const last = () => run.lastElementChild as HTMLElement | null
+      const left = (word: HTMLElement) => run.offsetLeft + word.offsetLeft
+      let anchor = last()
+      let position = anchor ? left(anchor) : 0
+      const observer = new MutationObserver(() => {
+        if (anchor && run.contains(anchor) && !still.matches) {
+          const shift = position - left(anchor)
+          // Add the new distance to any motion still in flight. Streaming
+          // partial words should never restart a slide from a standstill.
+          if (shift > 0) run.animate(
+            [{ transform: `translateX(${shift}px)` }, { transform: "translateX(0)" }],
+            { duration: 360, easing: "ease-out", composite: "add" }
+          )
+        }
+        anchor = last()
+        position = anchor ? left(anchor) : 0
+      })
+      yield* Effect.acquireRelease(
+        Effect.sync(() => observer.observe(run, { childList: true, characterData: true, subtree: true })),
+        () => Effect.sync(() => observer.disconnect())
+      )
+      return changes.pipe(Stream.drain)
+    }))
+)
+
 /**
  * Keeps a scrolling transcript at its end while new content arrives, unless
  * the reader has scrolled up to look at something earlier.
@@ -122,8 +155,6 @@ const watchRows = (list: HTMLElement): () => void => {
     const ghost = row.cloneNode(true) as HTMLElement
     ghost.className = "row-ghost"
     ghost.removeAttribute("data-arriving")
-    // A copy must not claim the name its original morphs under.
-    for (const part of ghost.querySelectorAll<HTMLElement>("[style]")) part.style.viewTransitionName = "none"
     ghost.style.cssText = `left:${place.left}px;top:${place.top}px;width:${place.width}px;height:${place.height}px;` +
       `animation-delay:${order * ROW_STAGGER_MS}ms`
     ghosts().append(ghost)
@@ -155,8 +186,8 @@ const watchRows = (list: HTMLElement): () => void => {
 
     const styles = getComputedStyle(list)
     const time = (name: string, fallback: number) => Number.parseFloat(styles.getPropertyValue(name)) || fallback
-    const sweep = time("--print", 520)
-    const glide = time("--morph", 440)
+    const sweep = time("--print", 360)
+    const glide = time("--morph", 300)
 
     // First, what was deleted is erased where it stood.
     let erased = 0
@@ -201,27 +232,31 @@ const watchRows = (list: HTMLElement): () => void => {
   })
 
   observer.observe(list, { childList: true })
+  // Expanding the board and docking voice also resize the list without
+  // changing the outer window. Reordering should start at its new position.
+  const layout = new ResizeObserver(measure)
+  layout.observe(list)
   measure()
   list.addEventListener("scroll", measure, { passive: true })
-  window.addEventListener("resize", measure)
   return () => {
     observer.disconnect()
     list.removeEventListener("scroll", measure)
-    window.removeEventListener("resize", measure)
+    layout.disconnect()
   }
 }
 
-/**
- * Gives a list its arrivals, departures and reordering. See `watchRows`.
- * `list` only names it and never changes: the watcher has to live as long as
- * the list does, and be there when a row is taken out of it.
- */
+/** Restore the row the reader just left before measuring it for the close transition. */
 export const RowMotion = Mount.makeStream(
   "RowMotion",
-  { args: { list: Schema.String } },
-  (node: HTMLElement, _args, changes) =>
+  { args: { returnIndex: Schema.Number } },
+  (node: HTMLElement, { returnIndex }, changes) =>
     Stream.unwrap(
       Effect.gen(function*() {
+        if (returnIndex >= 0) {
+          const row = node.children[returnIndex]?.querySelector("button")
+          row?.scrollIntoView({ block: "nearest" })
+          row?.focus({ preventScroll: true })
+        }
         yield* Effect.acquireRelease(Effect.sync(() => watchRows(node)), (stop) => Effect.sync(stop))
         return changes.pipe(Stream.drain)
       })

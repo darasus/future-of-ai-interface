@@ -260,32 +260,10 @@ export const SettingsPanelNoDeps = Html.component({
         onSuccess: ({ value: settings }) =>
           h.div.class("settings-body").children(
             h.section.class("setting-group").children(
-              h.h3("Claude"),
-              h.p.class("setting-status").children(Icon(h, "spark"), accountLine(h.props.account)),
-              h.label.class("toggle").children(
-                h.input.attr("type", "checkbox").checked(settings.preferSubscription)
-                  .on("change", ({ checked }) => SettingsPanelMessage.ToggledSubscription({ checked })),
-                h.span(
-                  h.strong("Use my Claude login"),
-                  h.span.class("muted").children(
-                    "Agents sign in the way the claude CLI does and ignore ANTHROPIC_API_KEY. Applies to the next message."
-                  )
-                )
-              ),
-              h.div.class("setting-row").children(
-                h.div(
-                  h.strong("Default folder"),
-                  h.span.class("muted mono").children(settings.defaultCwd)
-                ),
-                h.button.class("btn").attr("type", "button").on("click", SettingsPanelMessage.ClickedFolder())
-                  .children(Icon(h, "folder"), "Change")
-              )
-            ),
-            h.section.class("setting-group").children(
               h.h3("Live voice"),
               h.p.class("setting-status").children(
                 Icon(h, "mic"),
-                settings.hasOpenAiKey ? "OpenAI key stored in your keychain" : "Add an OpenAI API key to talk to the board"
+                settings.hasOpenAiKey ? "OpenAI API key configured" : "Add an OpenAI API key to talk to the board"
               ),
               h.form.class("setting-form").on("submit", SettingsPanelMessage.SubmittedKey()).children(
                 h.input.attrs({
@@ -319,6 +297,28 @@ export const SettingsPanelNoDeps = Html.component({
                   .disabled(model.voiceModel === null && model.backendModel === null).children("Save models")
               ),
               shortcutRow(h, settings)
+            ),
+            h.section.class("setting-group").children(
+              h.h3("Claude"),
+              h.p.class("setting-status").children(Icon(h, "spark"), accountLine(h.props.account)),
+              h.label.class("toggle").children(
+                h.input.attr("type", "checkbox").checked(settings.preferSubscription)
+                  .on("change", ({ checked }) => SettingsPanelMessage.ToggledSubscription({ checked })),
+                h.span(
+                  h.strong("Use my Claude login"),
+                  h.span.class("muted").children(
+                    "Agents sign in the way the claude CLI does and ignore ANTHROPIC_API_KEY. Applies to the next message."
+                  )
+                )
+              ),
+              h.div.class("setting-row").children(
+                h.div(
+                  h.strong("Default folder"),
+                  h.span.class("muted mono").children(settings.defaultCwd)
+                ),
+                h.button.class("btn").attr("type", "button").on("click", SettingsPanelMessage.ClickedFolder())
+                  .children(Icon(h, "folder"), "Change")
+              )
             ),
             memoryGroup(h, AsyncResult.isSuccess(h.queries.memories) ? h.queries.memories.value : []),
             h.props.update !== null && updatesGroup(h, h.props.update),
