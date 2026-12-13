@@ -4,8 +4,15 @@ A desktop app for running Claude coding agents by voice. Each piece of work is a
 working in a folder on your Mac. You start, steer, approve and stop threads by talking; the screen is
 for reading what they are doing and what they made.
 
-The window uses [Rust and GPUI](native/README.md). Installed copies keep the same threads,
-settings and voice services when you update. Use `pnpm native` to run a separate development copy.
+<p align="center">
+  <a href="https://github.com/darasus/future-of-ai-interface/releases/latest"><img src="https://img.shields.io/github/v/release/darasus/future-of-ai-interface?label=latest&amp;color=2e86ff" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-Apple%20silicon-555" alt="macOS on Apple silicon">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/darasus/future-of-ai-interface?color=555" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/darasus/future-of-ai-interface/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Mac-2e86ff?style=for-the-badge&amp;logo=apple&amp;logoColor=white" height="40" alt="Download for Mac"></a>
+</p>
 
 ![The board with a pixel voice display, a thread waiting for approval, an active thread and three finished threads](native/preview.png)
 
@@ -48,7 +55,8 @@ Then:
 2. Click **Set up voice**, paste your OpenAI key and click **Save key**. It is kept in your keychain.
 3. Press Space and allow the microphone when macOS asks.
 
-The app keeps itself up to date from then on.
+The app keeps itself up to date and preserves your threads and settings.
+To run a separate development copy of the [Rust and GPUI window](native/README.md), use `pnpm native`.
 
 ## Talking to it
 
