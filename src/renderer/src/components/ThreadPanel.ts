@@ -112,7 +112,7 @@ const permissionCard = (h: H, item: Extract<Item, { _tag: "Permission" }>) =>
         Icon(h, "shield"),
         h.span.class("permission-title").children(
           item.status === "pending"
-            ? `Claude wants to use ${item.toolName}`
+            ? `The agent wants to use ${item.toolName}`
             : item.status === "allowed"
             ? `Allowed ${item.toolName}`
             : `Declined ${item.toolName}`
@@ -452,7 +452,9 @@ const threadView = ThreadPanelDef.fragment((h, model: ThreadPanelModel, thread: 
           h.span.class("thread-status", `is-${thread.status}`).children(statusLabel[thread.status]),
           " · ", folderName(thread.worktree?.repo ?? thread.cwd),
           thread.worktree !== null && ` · ${thread.worktree.branch}`,
-          thread.model !== null && ` · ${modelLabel(thread.model)}`,
+          thread.provider === "codex" ? " · Codex" : " · Claude",
+          thread.model !== null && ` · ${thread.provider === "codex" ? thread.model : modelLabel(thread.model)}`,
+          thread.effort !== null && ` · ${thread.effort} effort`,
           (thread.stats.costUsd >= 0.005 || thread.budgetUsd !== null) &&
             h.span.attr("title", "What this thread has cost at API prices, and its limit if it has one. An estimate.")
               .children(
@@ -462,7 +464,7 @@ const threadView = ThreadPanelDef.fragment((h, model: ThreadPanelModel, thread: 
           thread.permissionMode === "plan" && " · Planning",
           thread.permissionMode === "bypassPermissions" && " · ",
           thread.permissionMode === "bypassPermissions" &&
-            h.span.class("bypass").attr("title", "Claude runs commands and edits files here without asking")
+            h.span.class("bypass").attr("title", "The agent runs commands and edits files here without asking")
               .children("Bypass")
         )
       ),

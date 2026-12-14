@@ -35,6 +35,8 @@ export const handlers: Handlers = {
   "threads.delete": ({ id }) => Threads.use((threads) => threads.remove(id)),
   "threads.setMode": ({ id, mode, source }) =>
     Threads.use((threads) => threads.setMode(id, mode, source ?? "typed")),
+  "threads.setIntelligence": ({ id, level, source }) =>
+    Threads.use((threads) => threads.setIntelligence(id, level, source)),
   "threads.setModel": ({ id, model, source }) =>
     Threads.use((threads) => threads.setModel(id, model, source ?? "typed")),
   "threads.resolvePermission": ({ decision, id, requestId, source }) =>

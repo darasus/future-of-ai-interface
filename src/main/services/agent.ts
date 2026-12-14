@@ -105,6 +105,7 @@ class InputQueue {
 }
 
 export interface AgentSession {
+  readonly provider: "claude"
   readonly query: Query
   readonly input: InputQueue
 }
@@ -192,5 +193,5 @@ export const openSession = (options: AgentSessionOptions): AgentSession => {
     ...(options.model === null ? {} : { model: options.model }),
     ...(options.resume === null ? {} : { resume: options.resume })
   }
-  return { query: query({ prompt: input, options: sdkOptions }), input }
+  return { provider: "claude", query: query({ prompt: input, options: sdkOptions }), input }
 }

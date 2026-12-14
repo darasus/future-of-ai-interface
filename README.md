@@ -1,6 +1,6 @@
 # Future of AI Interface
 
-A desktop app for running Claude coding agents by voice. Each piece of work is a **thread**: one agent
+A desktop app for running Claude and Codex coding agents by voice. Each piece of work is a **thread**: one agent
 working in a folder on your Mac. You start, steer, approve and stop threads by talking; the screen is
 for reading what they are doing and what they made.
 
@@ -44,8 +44,10 @@ voice assistant turns it into work for an agent, then tells you when the agent f
 You need:
 
 - A Mac with Apple silicon.
-- [Claude Code](https://code.claude.com/docs/en/overview) signed in on this Mac: run `claude` in a
-  terminal and use `/login`. Threads run on your Claude subscription.
+- At least one coding agent signed in on this Mac.
+  - For [Codex](https://developers.openai.com/codex/cli/), install the Codex CLI and run `codex login`
+    in Terminal. The app uses your local CLI and its configured model.
+  - For [Claude Code](https://code.claude.com/docs/en/overview), run `claude` in Terminal and use `/login`.
 - An [OpenAI API key](https://platform.openai.com/api-keys) for the voice.
 
 Then:
@@ -53,7 +55,18 @@ Then:
 1. Download the `.dmg` from the [latest release](https://github.com/darasus/future-of-ai-interface/releases/latest)
    and drag the app to Applications.
 2. Click **Set up voice**, paste your OpenAI key and click **Save key**. It is kept in your keychain.
-3. Press Space and allow the microphone when macOS asks.
+3. Choose **Settings → Coding agents → Default agent**. Claude is the initial default.
+4. Press Space and allow the microphone when macOS asks.
+
+Say “Use Codex to review the last commit” or “Ask Claude to write tests” to choose an agent for one new
+thread. Changing the default leaves existing threads with their original agent, even after a restart.
+
+Codex uses a read-only sandbox by default and sends requests for edits and commands to the board.
+It can run trusted commands such as listing files without asking. “Plan first” keeps the workspace
+read-only until you approve a plan. After approval, Codex can edit files in the workspace.
+Changes to Codex workspace write access take effect on the next turn. If you want to revoke write
+access immediately or switch an active task to planning, stop the thread first. Dollar estimates, spending limits and file undo are
+available only on Claude threads. A request to start Codex with a spending limit will stop before work begins.
 
 The app keeps itself up to date and preserves your threads and settings.
 To run a separate development copy of the [Rust and GPUI window](native/README.md), use `pnpm native`.
@@ -80,7 +93,7 @@ What you can say:
 | "…in the billing project" | The folder is found from the project's name. The assistant knows the projects in your default folder and the usual places (`~/projects`, `~/code` and so on) and asks when two fit |
 | "Look at this error on my screen and fix it" | A picture of the screen your pointer is on goes to the thread with the task. macOS asks once for permission to record the screen |
 | "…on its own branch" / "…in a separate copy" | The thread works in a git worktree made for it, on a new `fai/…` branch. This also happens by itself when another thread is already working in the same repository |
-| "…this one is simple" / "…this needs the best model" | The thread runs on a model to match: Haiku for low, Sonnet for medium, Opus for high, Fable for best. Unsaid, it uses the Claude Code default |
+| "…this one is simple" / "…this needs the best model" | Claude selects Haiku, Sonnet, Opus or Fable. Codex uses low, medium, high or extra-high reasoning effort on its configured model. Omit the level to use the agent’s default |
 | "…plan it first" | The thread reads and thinks, changes nothing, and stops with a plan. The assistant tells you what it intends to do; say "go ahead", or say what to change and it plans again. Once you approve, its file edits go through without asking; commands still ask |
 | "Tell that thread to…" | A follow-up is sent to an existing thread |
 | "Allow it" / "Decline it" | Answers what a paused thread is asking for, once it has been read to you |
@@ -132,16 +145,20 @@ a copy with a commit or a changed file is left on disk.
 ## Accounts and what leaves your Mac
 
 Threads, transcripts, settings and what the assistant remembers are kept in one database on this Mac,
-in `~/Library/Application Support/future-of-ai-interface`. Three things go over the network:
+in `~/Library/Application Support/future-of-ai-interface`. The app uses these services:
 
-- **The agents talk to Anthropic.** They run through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview),
+- **Claude threads talk to Anthropic.** They run through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview),
   which starts the Claude Code program that ships inside the app. With **Use my Claude login** on (the
   default) they sign in the way the `claude` command does, with your subscription, and ignore
   `ANTHROPIC_API_KEY`. Turn it off to bill an API key from your environment instead.
+- **Codex threads use the local [Codex app server](https://developers.openai.com/codex/app-server/).**
+  The CLI sends requests to its configured model provider and keeps its own session history on this Mac.
+  Deleting a thread from the board leaves that CLI history in place. The app keeps the voice API key
+  separate from Codex.
 - **The voice talks to OpenAI.** Speech goes straight between the app and OpenAI's Live API. Your key is
   encrypted with the macOS keychain and never reaches the page that draws the window. What you say while
   a conversation is still connecting is held in memory until it connects, and dropped if it does not.
-- **A picture of your screen goes to the thread's agent,** and so to Anthropic, only when you ask for it
+- **A picture of your screen goes to the selected agent’s provider** only when you ask for it
   in that request.
 
 Anthropic does not allow third-party products to offer claude.ai login to their users without approval.

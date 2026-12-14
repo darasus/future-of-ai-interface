@@ -9,7 +9,8 @@ larger than a fix, open an issue first so the approach can be agreed before you 
 ## Run it from source
 
 You need a Mac with Apple silicon, Node 24, pnpm 12.23.0 (the version `pnpm-lock.yaml` was written
-with), stable Rust with Cargo on PATH for GPUI builds, and Claude Code signed in (`claude`, then `/login`).
+with), stable Rust with Cargo on PATH for GPUI builds, and a signed-in coding agent.
+Use `codex login` for the local Codex CLI or `claude` followed by `/login` for Claude Code.
 
 ```bash
 pnpm install
@@ -59,7 +60,7 @@ The main process's services:
 
 | Service | What it is for |
 | --- | --- |
-| `Threads` | Runs the agents through the Claude Agent SDK and turns what they report into each thread's transcript |
+| `Threads` | Runs agents through the Claude Agent SDK or Codex app server and turns what they report into each thread's transcript |
 | `Voice` | Starts a voice session with OpenAI, and holds the assistant's instructions and the list of tools it can call |
 | `Projects` | Finds the project folders on the machine and matches a spoken name to one |
 | `Memory` | What the assistant was asked to remember, and how the last conversation ended |
@@ -69,7 +70,7 @@ The main process's services:
 | `Artifacts` | Reading the files a thread wrote, for the files view |
 | `Events` | Everything the main process tells the window goes through here |
 | `Database`, `ThreadStore`, `SettingsStore` | The SQLite database and what is kept in it |
-| `screen.ts`, `worktrees.ts`, `agent.ts` | Plain functions: taking a picture of the screen, git working copies, and starting an agent session |
+| `screen.ts`, `worktrees.ts`, `agent.ts`, `codex.ts` | Plain functions: taking a picture of the screen, git working copies, and starting an agent session |
 
 Everything is stored in one SQLite file, opened with Node's built-in `node:sqlite` through
 `@effect/sql-sqlite-node`, so there is no native module to compile. Tables are created and changed by
@@ -96,7 +97,7 @@ change. `node_modules/@effect/ui/AGENTS.md` is the reference to read before chan
 - **Nothing is appended to a conversation as it starts.** The person may already be talking, and an
   append at that moment cuts off their first words. What a conversation should know from its first
   word goes into the instructions it is created with: `briefing` in `Voice.ts`.
-- **A thread's cost is a running total.** A session only reports what it spent itself, and a thread is
+- **A Claude thread's cost is a running total.** A session only reports what it spent itself, and a thread is
   many sessions, so `Threads` adds each to what came before and asks for the total every few seconds
   while one runs. That is also what holds a thread to its spending limit.
 - **Comments say why.** A comment explains what the code cannot: the reason, the constraint, the thing
@@ -117,8 +118,9 @@ A new request from the window to the main process goes in `src/shared/ipc.ts` an
 
 ## Trying a change
 
-There is no automated test suite yet. CI type-checks and builds every pull request, and changes are
-tried by running the app. A few things make that easier:
+CI type-checks and builds every pull request. After `pnpm build`, run `node --test scripts/test-codex.mjs`
+on macOS with the Codex CLI installed. It exercises the worker and CLI with a local model fixture,
+temporary Codex home and temporary board data. For manual checks:
 
 - `FAI_DATA_DIR=/some/empty/folder pnpm dev` runs a copy with its own data, leaving your threads alone.
   Such a copy does not take the global shortcut, so it cannot answer when you meant to talk to the real app.
@@ -128,7 +130,7 @@ tried by running the app. A few things make that easier:
   screen" can be tried without granting screen recording.
 - `FAI_UPDATE_FEED=<url>` points the updater at a feed of your own.
 
-A voice session uses your OpenAI key and a thread uses your Claude account, so tests that start them
+A voice session uses your OpenAI key and live threads use the selected agent’s account, so tests that start them
 cost real usage. Use the smallest model ("this one is simple") and short tasks.
 
 In the pull request, say how you tried the change and what you did not try.

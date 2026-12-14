@@ -130,7 +130,9 @@ const importJsonFiles = (root: string) =>
       if (!file.endsWith(".json")) continue
       const raw = yield* readJson(path.join(root, "threads", file))
       // Threads saved before task lists existed simply have none.
-      const thread = decodeThread(Predicate.isObject(raw) ? { todos: [], worktree: null, budgetUsd: null, ...raw } : raw)
+      const thread = decodeThread(Predicate.isObject(raw)
+        ? { todos: [], worktree: null, budgetUsd: null, ...raw, provider: "claude", effort: null }
+        : raw)
       if (Option.isSome(thread)) yield* writeThread(thread.value)
     }
     const settings = yield* readJson(path.join(root, "settings.json"))
@@ -152,7 +154,12 @@ export const layer = (root: string) =>
       "0002_import_json_files": importJsonFiles(root),
       "0003_create_memories": createMemories,
       "0004_add_worktree_column": addWorktreeColumn,
-      "0005_add_budget_column": addBudgetColumn
+      "0005_add_budget_column": addBudgetColumn,
+      "0006_add_provider": Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`ALTER TABLE threads ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'`
+        yield* sql`ALTER TABLE threads ADD COLUMN effort TEXT`
+      })
     })
   }).pipe(
     Layer.provideMerge(SqliteClient.layer({ filename: path.join(root, DATABASE_FILE) })),

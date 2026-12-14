@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import {
   Account,
+  Intelligence,
+  Provider,
   ArtifactContent,
   InputSource,
   MemoryNote,
@@ -34,6 +36,8 @@ export const Rpcs = {
   "threads.get": rpc(ThreadRef, Schema.NullOr(Thread)),
   "threads.create": rpc(
     Schema.Struct({
+      provider: Schema.optionalKey(Provider),
+      intelligence: Schema.optionalKey(Intelligence),
       prompt: Schema.String,
       /** A few words naming the task, written by whoever starts the thread. Without one the prompt's first line is used. */
       title: Schema.optionalKey(Schema.String),
@@ -68,6 +72,10 @@ export const Rpcs = {
   "threads.delete": rpc(ThreadRef, Schema.Void),
   "threads.setMode": rpc(
     Schema.Struct({ id: Schema.String, mode: PermissionMode, source: Schema.optionalKey(InputSource) }),
+    Schema.Void
+  ),
+  "threads.setIntelligence": rpc(
+    Schema.Struct({ id: Schema.String, level: Intelligence, source: InputSource }),
     Schema.Void
   ),
   "threads.setModel": rpc(

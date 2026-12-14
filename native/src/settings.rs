@@ -240,6 +240,24 @@ impl Board {
         let settings = &self.settings;
         let key = settings["hasOpenAiKey"] == true;
         let login = settings["preferSubscription"] == true;
+        let mut providers = row().gap(px(6.));
+        for (provider, label) in [("claude", "Claude"), ("codex", "Codex")] {
+            providers = providers.child(
+                button(
+                    provider,
+                    move |s, _| {
+                        s.engine
+                            .send("settings.update", json!({"defaultProvider":provider}))
+                    },
+                    cx,
+                )
+                .when(
+                    settings["defaultProvider"].as_str().unwrap_or("claude") == provider,
+                    |d| d.bg(rgb(LINE)),
+                )
+                .child(label),
+            )
+        }
         let mut memory = group("Memory");
         for note in list(&self.memories) {
             let id = text(&note["id"]).to_owned();
@@ -297,12 +315,25 @@ impl Board {
                     .child(self.shortcuts(cx)),
             )
             .child(
-                group("Claude")
+                group("Coding agents")
+                    .child(
+                        row()
+                            .justify_between()
+                            .child("Default agent")
+                            .child(providers),
+                    )
                     .child(
                         div()
-                            .text_color(rgb(0xb3b3b7))
-                            .child(text(&self.account["detail"]).to_owned()),
+                            .text_color(rgb(MUTED))
+                            .child("Name either agent by voice for a new thread. For Codex, install the CLI and run codex login in Terminal."),
                     )
+                    .when(!text(&self.account["detail"]).is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_color(rgb(0xb3b3b7))
+                                .child(format!("Claude · {}", text(&self.account["detail"]))),
+                        )
+                    })
                     .child(
                         button(
                             "login",

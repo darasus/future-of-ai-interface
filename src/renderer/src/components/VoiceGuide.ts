@@ -3,6 +3,7 @@ import { Icon } from "./icons.ts"
 
 const commands = [
   ["Start a thread", "Build a landing page in the studio project."],
+  ["Choose an agent", "Use Codex to review the landing page."],
   ["Plan first", "Plan a new settings page. Wait for my approval."],
   ["Use the screen", "Look at this error on my screen and fix it."],
   ["Check progress", "What’s the landing page thread working on?"],
