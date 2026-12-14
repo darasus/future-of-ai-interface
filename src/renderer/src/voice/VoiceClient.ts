@@ -211,7 +211,7 @@ const cue = (starting: boolean) => {
   }
 }
 
-const isIntelligence = (level: string): level is Intelligence => level in intelligenceModels
+const isIntelligence = (level: string): level is Intelligence => Object.hasOwn(intelligenceModels, level)
 
 /** The words the voice tool uses for permission modes. */
 const spokenModes: Record<string, PermissionMode> = {
@@ -329,13 +329,20 @@ export class VoiceClient extends Context.Service<VoiceClient, {
         const active = threads.filter((thread) => thread.status === "running" || thread.status === "waiting")
         const apply = (thread: ThreadSummary) =>
           Effect.ignore(bridge.call("threads.setMode", { id: thread.id, mode, source: "voice" }))
+        const permissionNote = (thread: ThreadSummary) =>
+          thread.provider === "codex" && (thread.status === "running" || thread.status === "waiting")
+            ? thread.permissionMode === "plan"
+              ? "Codex stays read-only until plan approval."
+              : "Tell the user that Codex workspace edit access changes on the next turn. Command approvals change now."
+            : ""
         if (scope === "session") {
           sessionMode = mode === "default" ? null : mode
           for (const thread of active) yield* apply(thread)
           return {
             mode,
             changed: active.map((thread) => thread.title),
-            note: "Threads started later in this conversation use the same mode."
+            note: ["Threads started later in this conversation use the same mode.",
+              ...new Set(active.map(permissionNote).filter(Boolean))].join(" ")
           }
         }
         const target = pick(threads, threadId)
@@ -343,7 +350,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
           return { error: "Say which thread: call list_threads and pass its thread_id, or use scope session." }
         }
         yield* apply(target)
-        return { mode, changed: [target.title] }
+        return { mode, changed: [target.title], note: permissionNote(target) }
       })
 
       const setIntelligence = Effect.fnUntraced(function*(level: Intelligence, threadId: string) {
@@ -352,9 +359,10 @@ export class VoiceClient extends Context.Service<VoiceClient, {
         if (target === undefined) {
           return { error: "Say which thread: call list_threads and pass its thread_id." }
         }
-        const model = intelligenceModels[level]
-        yield* Effect.ignore(bridge.call("threads.setModel", { id: target.id, model, source: "voice" }))
-        return { thread: target.title, level, model, note: "It applies from the thread's next step." }
+        yield* Effect.ignore(bridge.call("threads.setIntelligence", { id: target.id, level, source: "voice" }))
+        return target.provider === "codex"
+          ? { thread: target.title, level, note: "It changes Codex reasoning effort from the next turn." }
+          : { thread: target.title, level, model: intelligenceModels[level], note: "It applies from the thread's next step." }
       })
 
       const stopThread = Effect.fnUntraced(function*(threadId: string) {
@@ -583,6 +591,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
         const threads = yield* bridge.call("threads.list", undefined).pipe(Effect.catch(() => Effect.succeed([])))
         const target = pick(threads, threadId, true)
         if (target === undefined) return { error: "Say which thread: call list_threads and pass its thread_id." }
+        if (target.provider === "codex") return { error: "Codex cannot enforce a dollar limit." }
         yield* Effect.ignore(bridge.call("threads.setBudget", { id: target.id, budgetUsd: amount, source: "voice" }))
         return amount === null
           ? { thread: target.title, cap: "removed" }
@@ -871,12 +880,18 @@ export class VoiceClient extends Context.Service<VoiceClient, {
       const runTool = (name: string, args: Record<string, unknown>): Effect.Effect<unknown> => {
         const text = (key: string) => (Predicate.isString(args[key]) ? args[key] : "")
         switch (name) {
-          case "start_thread":
+          case "start_thread": {
+            const level = text("intelligence")
+            if (args.provider !== undefined && args.provider !== "claude" && args.provider !== "codex") {
+              return Effect.succeed({ error: "Choose claude or codex, or omit provider for the default." })
+            }
             return bridge.call("threads.create", {
               prompt: text("prompt"),
               ...(text("title") === "" ? {} : { title: text("title") }),
               cwd: text("folder") === "" ? null : text("folder"),
-              model: isIntelligence(text("intelligence")) ? intelligenceModels[text("intelligence") as Intelligence] : null,
+              ...(args.provider === undefined ? {} : { provider: args.provider }),
+              ...(isIntelligence(level) ? { intelligence: level } : {}),
+              model: null,
               permissionMode: sessionMode,
               source: "voice",
               ...(args.include_screen === true ? { screenshot: true } : {}),
@@ -889,6 +904,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
               Effect.map((thread) => ({
                 thread_id: thread.id,
                 title: thread.title,
+                provider: thread.provider,
                 status: thread.status,
                 folder: thread.worktree?.repo ?? thread.cwd,
                 model: thread.model ?? "default",
@@ -908,6 +924,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
               })),
               Effect.catch((error) => Effect.succeed({ error: error.message }))
             )
+          }
           case "find_project":
             return findProject(text("query"))
           case "remember":
@@ -926,6 +943,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                 threads.slice(0, 60).map((thread) => ({
                   thread_id: thread.id,
                   title: thread.title,
+                  provider: thread.provider,
                   status: thread.status,
                   activity: thread.activity,
                   latest: thread.preview,
@@ -955,11 +973,17 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                   ? { error: "No thread with that id, and none is open on screen. Call list_threads." }
                   : {
                     title: thread.title,
+                    provider: thread.provider,
                     status: thread.status,
+                    ...(thread.status === "error" ? {
+                      error: thread.items.flatMap((item) =>
+                        item._tag === "Notice" && item.level === "error" ? [item.text.slice(0, 400)] : []
+                      ).at(-1)
+                    } : {}),
                     messages: thread.items
                       .filter((item) => item._tag === "User" || item._tag === "Assistant")
                       .slice(-6)
-                      .map((item) => ({ from: item._tag === "User" ? "user" : "claude", text: item.text.slice(0, 1200) })),
+                      .map((item) => ({ from: item._tag === "User" ? "user" : thread.provider, text: item.text.slice(0, 1200) })),
                     files_changed: thread.artifacts.map((artifact) => artifact.relPath),
                     tasks: thread.todos.map((todo) => `${todo.status}: ${todo.content}`),
                     ...(thread.stats.costUsd >= 0.005 ? { cost_so_far: `about ${dollars(thread.stats.costUsd)}` } : {}),
@@ -1079,7 +1103,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                 markHeard(id, described)
                 say(
                   channel,
-                  `Board update: the thread "${title}" is paused and needs the user's approval. Claude wants to use ` +
+                  `Board update: the thread "${title}" is paused and needs the user's approval. The agent wants to use ` +
                     `${described.map((request) => request.text).join("; ")}. Ask the user whether to allow it.`
                 )
               })
@@ -1148,7 +1172,7 @@ export class VoiceClient extends Context.Service<VoiceClient, {
                   (files > 0 ? ` It changed ${files} ${files === 1 ? "file" : "files"}.` : "") +
                   " Say only that."
               )
-            } else if (before !== undefined && before.status !== thread.status && thread.status === "error") {
+            } else if (before?.status !== thread.status && thread.status === "error") {
               say(
                 channel,
                 thread.budgetUsd !== null && thread.stats.costUsd >= thread.budgetUsd

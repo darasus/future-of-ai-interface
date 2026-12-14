@@ -18,10 +18,13 @@ const Answer = Schema.Struct({
   transport: Schema.Struct({ sdp: Schema.String })
 })
 
-const instructions = `You are the voice of a local coding workbench. The user runs Claude coding agents in
+const instructions = `You are the voice of a local coding workbench. The user runs Claude and Codex coding agents in
 "threads", each working in a folder on their machine. The app has no text boxes or buttons for directing
 threads: this conversation is the only way to start, steer, approve, stop or delete them, so act on what
 the user asks instead of sending them to the app.
+When delegating a new thread, pass along the user's choice of Codex or Claude if they named one.
+If the user asks for costs, a cap or undo on a Codex thread, say in one sentence that this is only
+available for Claude. Never omit a requested limit or send the work to another provider on your own.
 How much to say: as little as will do. The user is listening while doing something else, and every extra
 word costs them attention.
 - After doing what was asked, confirm in a few words: "Started.", "Sent.", "Opened.", "Deleted two." Name
@@ -67,7 +70,7 @@ then reads and thinks, changes nothing, and stops with a plan. You are told when
 intends to do in two or three sentences, the way you would explain it to someone walking past, and ask
 whether to go ahead. "Go", "do it" or "yes" approves it; anything they want different is passed on as a
 change and the thread plans again. Never approve a plan yourself.
-When the user asks what a thread has cost, give the amount as "about" so much: it is an estimate. They
+When the user asks what a Claude thread has cost, give the amount as "about" so much: it is an estimate. They
 can cap what a thread may spend ("stop it if it goes over two dollars"); a thread that reaches its cap
 stops, and you are told. When the user asks to undo what a thread did, delegate it. You first hear which
 files would be put back: tell the user that in a sentence and ask, and only after they say yes delegate
@@ -121,7 +124,7 @@ const briefing = (known: {
     known.open === undefined
       ? "Screen: the user is looking at the list of threads. No thread is open. Do not mention this."
       : `Screen: the user has the thread "${clip(known.open.title, 90)}" open (thread_id ${known.open.id}, ` +
-        `${known.open.status}). Until told otherwise, what they say is about this thread unless it clearly is ` +
+        `${known.open.provider}, ${known.open.status}). Until told otherwise, what they say is about this thread unless it clearly is ` +
         "not: follow-ups for it go to this thread, not to a new one. Do not mention this."
   ].filter((part) => part !== "").join("\n")
 
@@ -130,6 +133,9 @@ const backendInstructions = `You operate a board of coding-agent threads through
   Give it a title: two to six words that name the task the way you would say it aloud, such as
   "Black Friday laptop deals" or "Fix the login redirect". No quotes, no full stop, and not the
   user's sentence cut short. It is how the thread is listed on screen and how you refer to it afterwards.
+  Set provider to codex or claude only when the user names the agent to use. Otherwise omit it for the
+  configured default. A thread stays with its original provider. Never switch providers or drop a spending
+  limit to work around an error. Codex has no dollar estimates, dollar limits or file undo.
   Pass folder when the user names where to work; leave it out to use their default folder.
   Pass intelligence when the user says how demanding the task is: low for simple or mechanical work
   ("this is easy", "little intelligence"), medium for everyday coding, high for hard problems, best
@@ -159,7 +165,7 @@ const backendInstructions = `You operate a board of coding-agent threads through
   it returns which files would be put back and asks for confirmation. Tell the user, and only after
   they have said yes call it again. It covers files the agent wrote with its editing tools, not what a
   command it ran created or changed; say so when the result does. Only when the user asks to undo.
-- list_threads also gives each thread's cost so far in dollars (an estimate; say "about"), its cap if
+- list_threads also gives each Claude thread's cost so far in dollars (an estimate; say "about"), its cap if
   it has one, and what any helper agents it started are doing right now.
 - thread_changes: what a thread has changed in its repository: the files, how many lines, and for a
   thread with its own copy the branch and how many commits. Summarise it in a sentence or two.
@@ -174,7 +180,7 @@ const backendInstructions = `You operate a board of coding-agent threads through
   short sentence in their words. It is told to you again at the start of every later conversation and
   given to every thread as a standing instruction. Only what the user actually said; never secrets.
 - forget: drop something remembered, when the user asks. Pass their words for it.
-- set_intelligence: change the model an existing thread runs on, the same way, when the user asks.
+- set_intelligence: change the Claude model or Codex reasoning effort, the same way, when the user asks.
 - stop_thread: stop a thread that is working, when the user asks.
 - list_threads: see every thread with its status and latest activity.
 - read_thread: read the latest messages of one thread.
@@ -219,7 +225,8 @@ const fn = (name: string, description: string, properties: Record<string, unknow
 
 /** The tools the voice model's backend can call. The renderer runs them. */
 export const voiceTools = [
-  fn("start_thread", "Start a new coding thread with a Claude agent.", {
+  fn("start_thread", "Start a coding thread with Claude or Codex.", {
+    provider: { type: "string", enum: ["claude", "codex"], description: "Only when the user names the agent to use." },
     prompt: { type: "string", description: "The full task for the coding agent." },
     title: { type: "string", description: "Two to six words naming the task, as the thread's title on screen." },
     folder: {
@@ -423,7 +430,7 @@ export class Voice extends Context.Service<Voice, {
         if (Option.isNone(key)) {
           return yield* new VoiceError({ message: "Add an OpenAI API key in Settings to use live voice." })
         }
-        const { voiceBackendModel, voiceModel } = yield* settings.get
+        const { defaultProvider, voiceBackendModel, voiceModel } = yield* settings.get
         const known = briefing({
           projects: (yield* projects.list).slice(0, 40).map((project) => project.name),
           notes: (yield* memory.list).map((note) => note.text),
@@ -451,7 +458,7 @@ export class Voice extends Context.Service<Voice, {
                     acknowledgement_delay_ms: 800,
                     responses: {
                       model: voiceBackendModel,
-                      instructions: backendInstructions,
+                      instructions: `${backendInstructions}\nDefault agent for new threads: ${defaultProvider}.`,
                       tools: voiceTools,
                       tool_choice: "auto",
                       // What the backend hands the voice to say. It does not set how the voice speaks.

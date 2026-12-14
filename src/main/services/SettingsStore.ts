@@ -2,9 +2,10 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { safeStorage } from "electron"
 import * as os from "node:os"
-import { PermissionMode, type Settings, type SettingsPatch, UpdateMode } from "../../shared/domain.ts"
+import { PermissionMode, Provider, type Settings, type SettingsPatch, UpdateMode } from "../../shared/domain.ts"
 /** What is kept in the `settings` table, one row per field. The OpenAI key is encrypted with the OS keychain. */
 const Stored = Schema.Struct({
+  defaultProvider: Provider,
   defaultCwd: Schema.String,
   defaultModel: Schema.NullOr(Schema.String),
   defaultPermissionMode: PermissionMode,
@@ -18,6 +19,7 @@ const Stored = Schema.Struct({
 type Stored = typeof Stored.Type
 
 const defaults = (): Stored => ({
+  defaultProvider: "claude",
   defaultCwd: os.homedir(),
   defaultModel: null,
   defaultPermissionMode: "default",
@@ -33,6 +35,7 @@ const defaults = (): Stored => ({
 })
 
 const toPublic = (stored: Stored, shortcutActive: boolean): Settings => ({
+  defaultProvider: stored.defaultProvider,
   defaultCwd: stored.defaultCwd,
   defaultModel: stored.defaultModel,
   defaultPermissionMode: stored.defaultPermissionMode,

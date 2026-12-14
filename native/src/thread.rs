@@ -20,6 +20,14 @@ fn metadata(t: &Value) -> String {
     if let Some(branch) = t["worktree"]["branch"].as_str() {
         parts.push(branch.into())
     }
+    parts.push(
+        if t["provider"] == "codex" {
+            "Codex"
+        } else {
+            "Claude"
+        }
+        .into(),
+    );
     if let Some(model) = t["model"].as_str() {
         parts.push(
             model
@@ -29,6 +37,9 @@ fn metadata(t: &Value) -> String {
                 .unwrap_or_default()
                 .into(),
         )
+    }
+    if let Some(effort) = t["effort"].as_str() {
+        parts.push(format!("{effort} effort"))
     }
     let cost = t["stats"]["costUsd"].as_f64().unwrap_or_default();
     if let Some(budget) = t["budgetUsd"].as_f64() {

@@ -229,7 +229,14 @@ export const ThreadUndo = Schema.Struct({
 })
 export type ThreadUndo = typeof ThreadUndo.Type
 
+export const Provider = Schema.Literals(["claude", "codex"])
+export type Provider = typeof Provider.Type
+export const CodexEffort = Schema.Literals(["low", "medium", "high", "xhigh"])
+export type CodexEffort = typeof CodexEffort.Type
+
 const threadFields = {
+  provider: Provider,
+  effort: Schema.NullOr(CodexEffort),
   id: Schema.String,
   title: Schema.String,
   cwd: Schema.String,
@@ -336,6 +343,7 @@ export const UpdateStatus = Schema.Struct({
 export type UpdateStatus = typeof UpdateStatus.Type
 
 export const Settings = Schema.Struct({
+  defaultProvider: Provider,
   defaultCwd: Schema.String,
   defaultModel: Schema.NullOr(Schema.String),
   defaultPermissionMode: PermissionMode,
@@ -353,6 +361,7 @@ export const Settings = Schema.Struct({
 export type Settings = typeof Settings.Type
 
 export const SettingsPatch = Schema.Struct({
+  defaultProvider: Schema.optionalKey(Provider),
   defaultCwd: Schema.optionalKey(Schema.String),
   defaultModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   defaultPermissionMode: Schema.optionalKey(PermissionMode),
@@ -394,8 +403,8 @@ export const Account = Schema.Struct({
 export type Account = typeof Account.Type
 
 /**
- * How much intelligence a task needs, as someone would say it. Each level is a
- * model: a thread nobody gave a level runs on the Claude Code default.
+ * How much intelligence a task needs, as someone would say it. Levels select a Claude model
+ * or a Codex reasoning effort. Omission keeps the provider's default.
  */
 export const Intelligence = Schema.Literals(["low", "medium", "high", "best"])
 export type Intelligence = typeof Intelligence.Type

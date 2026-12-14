@@ -34,6 +34,8 @@ export const writeThread = Effect.fnUntraced(function*(thread: Thread, last?: Wr
     cwd: thread.cwd,
     worktree: thread.worktree === null ? null : JSON.stringify(thread.worktree),
     status: thread.status,
+    // Legacy JSON import runs before the provider migration. Claude is also the SQL default.
+    ...(thread.provider === "codex" ? { provider: thread.provider, effort: thread.effort } : {}),
     model: thread.model,
     permission_mode: thread.permissionMode,
     session_id: thread.sessionId,
@@ -149,6 +151,8 @@ export class ThreadStore extends Context.Service<ThreadStore, {
             cwd: row.cwd,
             worktree: parse(row.worktree),
             status: row.status,
+            provider: row.provider,
+            effort: row.effort,
             model: row.model,
             permissionMode: row.permission_mode,
             sessionId: row.session_id,

@@ -94,6 +94,11 @@ impl Board {
             } else {
                 text(&t["activity"])
             };
+            let provider = if t["provider"] == "codex" {
+                "Codex"
+            } else {
+                "Claude"
+            };
             let stamp = date(t["updatedAt"].as_i64().unwrap_or_default());
             rows = rows.child(
                 button(
@@ -131,7 +136,11 @@ impl Board {
                                 .truncate()
                                 .text_size(px(12.5))
                                 .text_color(rgb(MUTED))
-                                .child(state.to_owned()),
+                                .child(if state.is_empty() {
+                                    provider.to_owned()
+                                } else {
+                                    format!("{provider} · {state}")
+                                }),
                         ),
                 )
                 .child(
@@ -296,6 +305,7 @@ impl Board {
                 "Start a thread",
                 "Build a landing page in the studio project.",
             ),
+            ("Choose an agent", "Use Codex to review the landing page."),
             (
                 "Plan first",
                 "Plan a new settings page. Wait for my approval.",

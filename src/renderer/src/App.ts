@@ -53,7 +53,9 @@ const ThreadRow = (h: H, thread: ThreadSummary) => {
         h.span.class("status-dot", `is-${thread.status}`),
         h.span.class("row-text").children(
           h.span.class("row-title").children(thread.title),
-          state !== "" && h.span.class("row-state", thread.activity !== "" && "is-live").children(state)
+          h.span.class("row-state", thread.activity !== "" && "is-live").children(
+            thread.provider === "codex" ? "Codex" : "Claude", state !== "" && ` · ${state}`
+          )
         ),
         h.span.class("row-folder").children(Icon(h, "folder"), h.span(folderName(thread.worktree?.repo ?? thread.cwd))),
         h.span.class("row-status").children(statusLabel[thread.status]),

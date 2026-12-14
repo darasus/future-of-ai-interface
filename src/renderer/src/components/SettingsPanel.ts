@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Layer, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { Account, type MemoryNote, type Settings, UpdateMode, UpdateStatus } from "../../../shared/domain.ts"
+import { Account, Provider, type MemoryNote, type Settings, UpdateMode, UpdateStatus } from "../../../shared/domain.ts"
 import { shortTime, updateLine } from "../format.ts"
 import { GetSettings, SettingsTag, WatchMemories } from "../queries.ts"
 import { Bridge } from "../services/Bridge.ts"
@@ -15,6 +15,7 @@ export const SettingsPanelMessage = UiSchema.TaggedEnum({
   UpdatedKey: { value: Secret },
   SubmittedKey: {},
   ClickedClearKey: {},
+  PickedProvider: { provider: Provider },
   ToggledSubscription: { checked: Schema.Boolean },
   ClickedFolder: {},
   UpdatedVoiceModel: { value: Schema.String },
@@ -34,6 +35,7 @@ export class SaveSettings extends Command.Service<SaveSettings>()(
   "settings/SaveSettings",
   {
     args: {
+      defaultProvider: Schema.optionalKey(Provider),
       preferSubscription: Schema.optionalKey(Schema.Boolean),
       openAiKey: Schema.optionalKey(Secret),
       voiceModel: Schema.optionalKey(Schema.String),
@@ -113,8 +115,8 @@ const memoryGroup = (h: Html.H<typeof SettingsPanelMessage.Type>, notes: Readonl
 
 const accountLine = (account: Account | null) => {
   if (account === null || account.state === "unknown") return "Checking which Claude account is signed in"
-  if (account.state === "signedOut") return "Not signed in. Run `claude` in a terminal and use /login."
-  const how = account.state === "subscription" ? "Claude subscription" : "API key"
+  if (account.state === "signedOut") return "Claude is signed out. Run `claude` in a terminal and use /login."
+  const how = account.state === "subscription" ? "Claude subscription" : "Anthropic API key"
   return account.detail === "" ? how : `${how} · ${account.detail}`
 }
 
@@ -225,6 +227,7 @@ export const SettingsPanelNoDeps = Html.component({
         ? $.model
         : $.evolve({ key: Redacted.make("") }).run(SaveSettings.make({ openAiKey: $.model.key })),
     ClickedClearKey: ($) => $.run(SaveSettings.make({ openAiKey: Redacted.make("") })),
+    PickedProvider: ($, { provider }) => $.run(SaveSettings.make({ defaultProvider: provider })),
     ToggledSubscription: ($, { checked }) => $.run(SaveSettings.make({ preferSubscription: checked })),
     ClickedFolder: ($) => $.run(PickDefaultFolder.make()),
     UpdatedVoiceModel: ($, { value }) => $.evolve({ voiceModel: value, notice: "" }),
@@ -299,7 +302,22 @@ export const SettingsPanelNoDeps = Html.component({
               shortcutRow(h, settings)
             ),
             h.section.class("setting-group").children(
-              h.h3("Claude"),
+              h.h3("Coding agents"),
+              h.div.class("setting-row").children(
+                h.div(
+                  h.strong("Default agent"),
+                  h.span.class("muted").children("Name either agent by voice to override it for a new thread.")
+                ),
+                h.div.class("segmented").attrs({ role: "group", "aria-label": "Default agent" }).children(
+                  ...(["claude", "codex"] as const).map((provider) =>
+                    h.button.key(provider).class("text-btn", settings.defaultProvider === provider && "active")
+                      .attrs({ type: "button", "aria-pressed": String(settings.defaultProvider === provider) })
+                      .on("click", SettingsPanelMessage.PickedProvider({ provider }))
+                      .children(provider === "codex" ? "Codex" : "Claude")
+                  )
+                )
+              ),
+              h.p.class("muted").children("Codex uses your local CLI. Install it and run ", h.code("codex login"), " in Terminal."),
               h.p.class("setting-status").children(Icon(h, "spark"), accountLine(h.props.account)),
               h.label.class("toggle").children(
                 h.input.attr("type", "checkbox").checked(settings.preferSubscription)
@@ -307,7 +325,7 @@ export const SettingsPanelNoDeps = Html.component({
                 h.span(
                   h.strong("Use my Claude login"),
                   h.span.class("muted").children(
-                    "Agents sign in the way the claude CLI does and ignore ANTHROPIC_API_KEY. Applies to the next message."
+                    "Claude threads sign in the way the claude CLI does and ignore ANTHROPIC_API_KEY. Applies to the next message."
                   )
                 )
               ),
