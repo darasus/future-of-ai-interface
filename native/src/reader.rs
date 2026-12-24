@@ -17,9 +17,9 @@ impl Render for LinkHint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .rounded(px(7.))
-            .bg(rgb(0x212123))
+            .bg(rgb(0x102632))
             .border_1()
-            .border_color(rgb(0x363638))
+            .border_color(rgb(0x2b5060))
             .px(px(9.))
             .py(px(5.))
             .max_w(px(440.))
@@ -265,7 +265,7 @@ impl Reader {
                     style.color = Some(rgb(BLUE).into());
                     style.underline = Some(UnderlineStyle {
                         thickness: px(1.),
-                        color: Some(rgb(0x466592).into()),
+                        color: Some(rgb(0x228499).into()),
                         ..Default::default()
                     });
                 }
@@ -278,7 +278,7 @@ impl Reader {
                     highlights.push((range.start..a, style))
                 }
                 let selected = HighlightStyle {
-                    background_color: Some(rgb(0x325d98).into()),
+                    background_color: Some(rgb(0x16607b).into()),
                     color: Some(rgb(0xffffff).into()),
                     ..style
                 };
@@ -390,9 +390,9 @@ impl Reader {
                 Block::Quote(inner) => self
                     .blocks(inner, board, cx)
                     .border_l_2()
-                    .border_color(rgb(0x516f96))
+                    .border_color(rgb(0x35768a))
                     .pl(px(12.))
-                    .text_color(rgb(0xb5b8bf)),
+                    .text_color(rgb(0xacc9d6)),
                 Block::Item(marker, inner) => {
                     let mut line = div().flex().gap(px(6.));
                     if !marker.is_empty() {
@@ -421,7 +421,7 @@ impl Reader {
                         let mut cells = div()
                             .flex()
                             .when(n == 0, |d| {
-                                d.bg(rgb(0x19191b)).font_weight(FontWeight::SEMIBOLD)
+                                d.bg(rgb(0x0e2736)).font_weight(FontWeight::SEMIBOLD)
                             })
                             .when(n > 0, |d| d.border_t_1().border_color(rgb(LINE)));
                         for (j, cell) in row.iter().enumerate() {
@@ -449,7 +449,7 @@ impl Reader {
                     let index = self.entries.len();
                     let bar = row()
                         .justify_between()
-                        .bg(rgb(0x171719))
+                        .bg(rgb(0x0a1c29))
                         .pl(px(13.))
                         .pr(px(4.))
                         .text_size(px(12.))
@@ -472,7 +472,7 @@ impl Reader {
                             .child("Copy"),
                         );
                     col()
-                        .bg(rgb(0x101012))
+                        .bg(rgb(0x050f18))
                         .border_1()
                         .border_color(rgb(LINE))
                         .rounded(px(10.))

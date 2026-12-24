@@ -10,9 +10,11 @@ fn group(title: &'static str) -> Div {
         .border_color(rgb(LINE))
         .child(
             div()
-                .text_size(px(15.))
+                .font_family("Menlo")
+                .text_color(rgb(BLUE))
+                .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+                .child(title.to_uppercase()),
         )
 }
 impl Board {
@@ -76,7 +78,7 @@ impl Board {
         };
         let mut line = row()
             .gap(px(10.))
-            .child(div().w(px(128.)).text_color(rgb(0xb3b3b7)).child(label));
+            .child(div().w(px(128.)).text_color(rgb(SECONDARY)).child(label));
         let field = button(
             key,
             move |s, _| {
@@ -93,13 +95,13 @@ impl Board {
         .h(px(36.))
         .justify_start()
         .border_1()
-        .border_color(rgb(if selected { BLUE } else { 0x333336 }))
-        .bg(rgb(0x171719))
+        .border_color(rgb(if selected { BLUE } else { 0x234454 }))
+        .bg(rgb(0x091925))
         .cursor_text()
         .child(
             div()
                 .truncate()
-                .when(selected && self.select_all, |d| d.bg(rgb(0x345481)))
+                .when(selected && self.select_all, |d| d.bg(rgb(0x16607b)))
                 .when(value.is_empty(), |d| d.text_color(rgb(MUTED)))
                 .child(if value.is_empty() {
                     if key == "openAiKey" {
@@ -161,7 +163,7 @@ impl Board {
                     cx,
                 )
                 .when(self.settings["voiceShortcut"].as_str() == binding, |d| {
-                    d.bg(rgb(LINE))
+                    d.bg(rgb(LINE)).text_color(rgb(BLUE))
                 })
                 .child(label),
             );
@@ -253,7 +255,7 @@ impl Board {
                 )
                 .when(
                     settings["defaultProvider"].as_str().unwrap_or("claude") == provider,
-                    |d| d.bg(rgb(LINE)),
+                    |d| d.bg(rgb(LINE)).text_color(rgb(BLUE)),
                 )
                 .child(label),
             )
@@ -294,7 +296,9 @@ impl Board {
                     move |s, _| s.engine.send("updates.setMode", json!({"mode":mode})),
                     cx,
                 )
-                .when(self.updates["mode"] == mode, |d| d.bg(rgb(LINE)))
+                .when(self.updates["mode"] == mode, |d| {
+                    d.bg(rgb(LINE)).text_color(rgb(BLUE))
+                })
                 .child(label),
             )
         }
@@ -304,7 +308,7 @@ impl Board {
             .overflow_y_scroll()
             .child(
                 group("Live voice")
-                    .child(div().text_color(rgb(0xb3b3b7)).child(if key {
+                    .child(div().text_color(rgb(SECONDARY)).child(if key {
                         "OpenAI API key configured"
                     } else {
                         "Add an OpenAI API key to talk to the board"
@@ -330,7 +334,7 @@ impl Board {
                     .when(!text(&self.account["detail"]).is_empty(), |d| {
                         d.child(
                             div()
-                                .text_color(rgb(0xb3b3b7))
+                                .text_color(rgb(SECONDARY))
                                 .child(format!("Claude · {}", text(&self.account["detail"]))),
                         )
                     })
@@ -378,7 +382,7 @@ impl Board {
             .child(self.update_section(modes, cx));
         col()
             .h_full()
-            .w(px(640.))
+            .w(px(720.))
             .child(
                 row()
                     .justify_between()

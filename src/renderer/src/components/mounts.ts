@@ -117,13 +117,13 @@ const whenAnimated = (element: HTMLElement, after: () => void) => {
  * the element and supplies the motion in between, one thing after another:
  *
  * 1. A row that leaves is gone from the list at once, so a copy of it is laid
- *    over the place it was and erased by a block of lit lamps. The rows around
+ *    over the place it was and faded out. The rows around
  *    it stay exactly where they were while that happens.
  * 2. Then every row that stays slides from where it was to where it is now:
  *    closing the gap a deletion left, opening one for an arrival, or carrying
  *    a row to its new place when the order changes.
  * 3. Last, a row that arrives is marked `data-arriving`, which the stylesheet
- *    prints into the gap that has opened for it.
+ *    fades into the gap that has opened for it.
  *
  * Rows that are there when the list first appears are simply there.
  */
@@ -186,7 +186,7 @@ const watchRows = (list: HTMLElement): () => void => {
 
     const styles = getComputedStyle(list)
     const time = (name: string, fallback: number) => Number.parseFloat(styles.getPropertyValue(name)) || fallback
-    const sweep = time("--print", 360)
+    const fade = time("--row-fade", 160)
     const glide = time("--morph", 300)
 
     // First, what was deleted is erased where it stood.
@@ -196,7 +196,7 @@ const watchRows = (list: HTMLElement): () => void => {
       const place = before.get(row)
       if (place !== undefined && within(place, frameBefore)) erase(row, place, erased++)
     }
-    const erasing = still.matches || erased === 0 ? 0 : sweep + (erased - 1) * ROW_STAGGER_MS
+    const erasing = still.matches || erased === 0 ? 0 : fade + (erased - 1) * ROW_STAGGER_MS
 
     // Then the rows that stay move to their new places. Until the erasing is
     // done they are held where they were.
@@ -225,7 +225,7 @@ const watchRows = (list: HTMLElement): () => void => {
       }, erasing + glide)
     }
 
-    // Last, a new row is printed into the gap, once the gap is mostly open.
+    // Last, a new row fades into the gap, once the gap is mostly open.
     const opened = moves.length > 0 ? erasing + glide * 0.7 : erasing
     let order = 0
     for (const row of arrived) arrive(row, order++, still.matches ? 0 : opened)

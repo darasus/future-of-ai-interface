@@ -246,15 +246,12 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
           ),
         addingKey
           ? h.p.class("setup-hint").children("Save your OpenAI API key to enable voice.")
-          : h.button.class("talk", label === model.activity && "is-working").attrs({
+          : h.button.class("talk").attrs({
             type: "button", "aria-label": idle ? action : `${label}, ${action}`, "aria-keyshortcuts": "Space"
           }).on("click", VoiceOrbMessage.ClickedOrb()).children(
-            h.span.class("talk-symbol").attr("aria-hidden", "true").children(
-              Icon(h, "mic"),
-              h.canvas.class("talk-meter").attrs({ width: "27", height: "27" })
-            ),
+            !idle && h.span.class("stop-mark").attr("aria-hidden", "true"),
             h.span.class("talk-label").attr("role", "status").children(h.span.key(label).children(label)),
-            h.kbd.class("talk-key").children(Icon(h, "stop"), h.span("Space"))
+            h.kbd.class("talk-key").children("Space")
           ),
         model.error !== null && h.div.class("voice-error").attrs({ role: "alert", title: model.error }).children(
           h.p(model.error),

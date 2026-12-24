@@ -12,15 +12,14 @@ pub fn picture(url: &str) -> Option<Arc<Image>> {
     )))
 }
 
-// A reusable low-resolution texture for the subtle radial graphite wash.
-// The animated pixel grid is painted at device resolution above this.
+// GPUI textures use BGRA. Dither the dark falloff to avoid visible bands.
 pub fn backdrop() -> Arc<RenderImage> {
-    let pixels = RgbaImage::from_fn(320, 200, |x, y| {
-        let d = ((x as f32 - 160.) / 240.)
-            .hypot((y as f32 - 70.) / 128.)
-            .min(1.);
-        let shade = (8. + 9. * (1. - d)).round() as u8;
-        Rgba([shade + u8::from(d < 0.44), shade, shade, 255])
+    let pixels = RgbaImage::from_fn(800, 500, |x, y| {
+        let d = ((x as f32 - 400.) / 355.).hypot((y as f32 - 150.) / 260.);
+        let glow = (-d * d * 2.).exp();
+        let noise = ((x * 733 + y * 97 + x * y * 31) % 101) as f32 / 101.;
+        let channel = |base: f32, delta: f32| (base + glow * delta + noise) as u8;
+        Rgba([channel(17., 12.), channel(11., 7.), channel(7., 2.), 255])
     });
     Arc::new(RenderImage::new([Frame::new(pixels)]))
 }

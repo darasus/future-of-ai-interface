@@ -8,9 +8,9 @@ const GUIDE: &str = "M12 6Q7 3 2 5v14q5-2 10 1 M12 6q5-3 10-1v14q-5-2-10 1 M12 6
 
 pub fn status(t: &Value) -> (&'static str, &'static str, u32) {
     match text(&t["status"]) {
-        "done" => ("Done", "Done", 0x80c6a9),
+        "done" => ("Done", "Done", 0x72cfb7),
         "error" => ("Failed", "Failed", 0xf28a8f),
-        "waiting" => ("Active", "Needs you", 0xe9b46b),
+        "waiting" => ("Active", "Needs you", 0xffbf69),
         "running" => ("Active", "Working", BLUE),
         _ => ("Active", "Queued", MUTED),
     }
@@ -33,14 +33,11 @@ pub fn heading(name: &str) -> Div {
         .child(name.to_owned())
 }
 pub fn close(cx: &Context<Board>) -> Stateful<Div> {
-    button("close", |s, _| s.close_page(), cx).child(icon(CLOSE, 16., 0xb3b3b7))
+    button("close", |s, _| s.close_page(), cx).child(icon(CLOSE, 16., SECONDARY))
 }
 impl Board {
     pub fn board_panel(&self, cx: &Context<Self>) -> Div {
-        let mut filters = row()
-            .gap(px(2.))
-            .text_size(px(12.5))
-            .text_color(rgb(0xb3b3b7));
+        let mut filters = row().gap(px(2.)).text_size(px(12.5)).text_color(rgb(MUTED));
         for category in ["All", "Active", "Done", "Failed"] {
             if category == "Failed"
                 && self.filter != category
@@ -50,9 +47,7 @@ impl Board {
             }
             filters = filters.child(
                 button(category, move |s, _| s.filter = category, cx)
-                    .when(self.filter == category, |d| {
-                        d.bg(rgba(0xffffff11)).text_color(rgb(TEXT))
-                    })
+                    .when(self.filter == category, |d| d.text_color(rgb(BLUE)))
                     .child(category),
             )
         }
@@ -68,13 +63,18 @@ impl Board {
             .flex_none()
             .border_b_1()
             .border_color(rgb(LINE))
-            .child(heading("Threads"))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Threads"),
+            )
             .child(
                 filters
                     .child(div().mx(px(4.)).h(px(18.)).w(px(1.)).bg(rgb(LINE)))
                     .child(
                         button("expand", |s, _| s.expanded = !s.expanded, cx)
-                            .child(icon(expand, 16., 0xb3b3b7)),
+                            .child(icon(expand, 16., SECONDARY)),
                     ),
             );
         let mut rows = col()
@@ -99,75 +99,61 @@ impl Board {
             } else {
                 "Claude"
             };
+            let project = t["worktree"]["repo"]
+                .as_str()
+                .unwrap_or_else(|| text(&t["cwd"]));
             let stamp = date(t["updatedAt"].as_i64().unwrap_or_default());
+            let done = category == "Done";
+            let mut context = format!("{provider}  ·  {}", folder(project));
+            if !done {
+                context.push_str(&format!("  ·  {stamp}"));
+            }
+            if !state.is_empty() {
+                context.push_str(&format!("  ·  {state}"));
+            }
             rows = rows.child(
                 button(
                     SharedString::from(id.clone()),
                     move |s, _| s.open(Page::Thread(id.clone())),
                     cx,
                 )
+                .role(Role::Button)
+                .aria_label(format!("{} · {label} · {context}", text(&t["title"])))
+                .group("thread-row")
                 .w_full()
                 .flex_none()
-                .h(px(71.))
-                .gap(px(14.))
-                .pr(px(38.))
-                .rounded(px(12.))
+                .h(px(63.))
+                .gap(px(18.))
+                .rounded(px(8.))
                 .child(
                     div()
-                        .size(px(8.))
-                        .border_1()
-                        .border_color(rgb(color))
-                        .when(label != "Done", |d| d.bg(rgb(color))),
-                )
-                .child(
-                    col()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(3.))
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(14.))
-                                .child(text(&t["title"]).to_owned()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(12.5))
-                                .text_color(rgb(MUTED))
-                                .child(if state.is_empty() {
-                                    provider.to_owned()
-                                } else {
-                                    format!("{provider} · {state}")
-                                }),
-                        ),
+                        .truncate()
+                        .text_size(px(14.5))
+                        .text_color(rgb(if done { SECONDARY } else { TEXT }))
+                        .child(text(&t["title"]).to_owned()),
                 )
+                .relative()
                 .child(
-                    row()
-                        .w(px(136.))
-                        .gap(px(6.))
-                        .text_color(rgb(0xb3b3b7))
+                    div()
+                        .absolute()
+                        .left(px(10.))
+                        .right(px(110.))
+                        .top(px(43.))
+                        .opacity(0.)
+                        .group_hover("thread-row", |d| d.opacity(1.))
                         .text_size(px(12.))
-                        .child(icon(FOLDER, 14., 0xb3b3b7))
-                        .child(div().truncate().child(folder(text(&t["cwd"])).to_owned())),
-                )
-                .child(
-                    div()
-                        .w(px(76.))
-                        .font_family("Menlo")
-                        .text_size(px(11.5))
-                        .text_color(rgb(color))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .w(px(76.))
-                        .font_family("Menlo")
-                        .text_size(px(11.5))
-                        .text_right()
+                        .truncate()
                         .text_color(rgb(MUTED))
-                        .child(stamp),
+                        .child(context),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.5))
+                        .text_color(rgb(if done { MUTED } else { color }))
+                        .child(if done { stamp } else { label.to_owned() }),
                 ),
             )
         }
@@ -181,125 +167,90 @@ impl Board {
             ))
         }
         col()
-            .w(px(880.))
+            .w(px(740.))
+            .max_w_full()
+            .px(px(10.))
             .h_full()
             .pb(px(14.))
             .child(header)
             .child(rows)
     }
 
-    pub fn options(&self, cx: &Context<Self>) -> Div {
-        let mut layer = div()
-            .absolute()
-            .bottom(px(14.))
-            .right(px(14.))
-            .w(px(34.))
-            .h(px(34.));
+    pub fn toolbar(&self, cx: &Context<Self>) -> Div {
+        let settings = self.page == Page::Settings;
         let update = matches!(
             text(&self.updates["state"]["_tag"]),
             "Available" | "Ready" | "Downloading"
         );
-        if self.menu {
-            let mut menu = col()
-                .absolute()
-                .right_0()
-                .bottom(px(40.))
-                .w(px(244.))
-                .p(px(5.))
-                .bg(rgb(0x19191a))
-                .border_1()
-                .border_color(rgb(0x333334))
-                .rounded(px(13.))
-                .shadow_lg()
-                .text_size(px(13.))
-                .occlude();
-            let settings = self.page == Page::Settings;
-            for (name, path, hint) in [
-                (
-                    "Default folder",
-                    FOLDER,
-                    folder(text(&self.settings["defaultCwd"])),
-                ),
-                ("Voice guide", GUIDE, "?"),
-                (
-                    if settings {
-                        "Close settings"
-                    } else {
-                        "Settings"
-                    },
-                    SETTINGS,
-                    if update { "Update" } else { "⌘," },
-                ),
-            ] {
-                if name == "Default folder" && self.page != Page::Board {
-                    continue;
-                }
-                menu = menu.child(
-                    button(
-                        name,
-                        move |s, _| {
-                            s.menu = false;
-                            match name {
-                                "Default folder" => s.send("dialog.pickFolder"),
-                                "Voice guide" => s.guide = true,
-                                "Settings" => s.open(Page::Settings),
-                                _ => s.close_page(),
-                            }
-                        },
-                        cx,
-                    )
-                    .h(px(36.))
-                    .gap(px(10.))
-                    .child(icon(path, 16., 0xb3b3b7))
-                    .child(name)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_right()
-                            .truncate()
-                            .text_color(rgb(MUTED))
-                            .text_size(px(12.))
-                            .child(hint.to_owned()),
-                    ),
+        row()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(44.))
+            .pl(px(85.))
+            .pr(px(16.))
+            .gap(px(4.))
+            .text_size(px(12.5))
+            .text_color(rgb(MUTED))
+            .when(self.page == Page::Board, |d| {
+                d.child(
+                    button("folder", |s, _| s.send("dialog.pickFolder"), cx)
+                        .gap(px(8.))
+                        .child(icon(FOLDER, 15., MUTED))
+                        .child(
+                            div().max_w(px(220.)).truncate().child(
+                                match folder(text(&self.settings["defaultCwd"])) {
+                                    "" => "Default folder",
+                                    name => name,
+                                }
+                                .to_owned(),
+                            ),
+                        ),
                 )
-            }
-            layer = layer.child(menu);
-        }
-        layer
-            .on_mouse_down_out(cx.listener(|s, e: &MouseDownEvent, win, cx| {
-                if !s.menu {
-                    return;
-                }
-                let bounds = win.viewport_size();
-                let right = bounds.width - e.position.x;
-                let bottom = bounds.height - e.position.y;
-                if right >= px(14.) && right <= px(258.) && bottom >= px(54.) && bottom <= px(174.)
-                {
-                    return;
-                }
-                s.menu = false;
-                cx.notify();
-            }))
+            })
             .child(
-                button("options", |s, _| s.menu = !s.menu, cx)
-                    .size(px(34.))
-                    .gap(px(3.))
-                    .when(self.menu, |d| d.bg(rgb(0x202021)))
-                    .children((0..3).map(|i| {
-                        div()
-                            .size(px(3.))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(rgb(if i == 2 && update { BLUE } else { 0xb3b3b7 }))
-                    })),
+                div()
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, |_, win, _| win.start_window_move()),
+            )
+            .child(
+                button("guide", |s, _| s.guide = true, cx)
+                    .role(Role::Button)
+                    .aria_label("Voice guide")
+                    .child(icon(GUIDE, 16., MUTED)),
+            )
+            .child(
+                button(
+                    "settings",
+                    move |s, _| {
+                        if settings {
+                            s.close_page()
+                        } else {
+                            s.open(Page::Settings)
+                        }
+                    },
+                    cx,
+                )
+                .role(Role::Button)
+                .aria_label(if settings {
+                    "Close settings"
+                } else {
+                    "Settings"
+                })
+                .gap(px(8.))
+                .child(icon(SETTINGS, 17., if settings { BLUE } else { MUTED }))
+                .when(update, |d| {
+                    d.child(div().size(px(6.)).rounded_full().bg(rgb(BLUE)))
+                }),
             )
     }
 
     pub fn guide_panel(&self, cx: &Context<Self>) -> Div {
-        let mut card=col().w(px(540.)).p(px(26.)).rounded(px(20.)).bg(rgb(0x151516)).border_1().border_color(rgb(0x303032)).occlude()
+        let mut card=col().w(px(590.)).p(px(26.)).rounded(px(10.)).bg(rgb(0x081722)).border_1().border_color(rgb(0x265063)).occlude()
             .child(row().justify_between().child(heading("Voice guide")).child(button("dismiss-guide",|s,_|s.guide=false,cx).child(icon(CLOSE,16.,MUTED))))
-            .child(div().my(px(14.)).text_color(rgb(0xb3b3b7)).child("Press Space to start a conversation. Press it again to stop listening. Your threads keep running."));
+            .child(div().my(px(14.)).text_color(rgb(SECONDARY)).child("Press Space to start a conversation. Press it again to stop listening. Your threads keep running."));
         for (label, example) in [
             (
                 "Start a thread",
@@ -327,7 +278,7 @@ impl Board {
                     .border_t_1()
                     .border_color(rgb(LINE))
                     .py(px(11.))
-                    .child(div().w(px(165.)).text_color(rgb(0xb3b3b7)).child(label))
+                    .child(div().w(px(165.)).text_color(rgb(BLUE)).child(label))
                     .child(div().flex_1().child(format!("“{example}”"))),
             )
         }
@@ -345,7 +296,7 @@ impl Board {
                 .child(
                     div()
                         .mt(px(12.))
-                        .text_color(rgb(0xb3b3b7))
+                        .text_color(rgb(SECONDARY))
                         .child("Click a thread to read it. Press Esc to go back."),
                 ),
             )

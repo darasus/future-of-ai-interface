@@ -313,7 +313,7 @@ impl Board {
             )
         }
         let mut panel = col()
-            .w(px(760.))
+            .w(px(800.))
             .h_full()
             .gap(px(16.))
             .child(head.child(close(cx)));
@@ -331,8 +331,10 @@ impl Board {
                 let mut asked = reader
                     .doc(text(&item["text"]), "markdown", self, cx)
                     .flex_none()
-                    .bg(rgb(0x1b1b1d))
-                    .rounded(px(13.))
+                    .bg(rgb(0x0b2433))
+                    .border_l_2()
+                    .border_color(rgb(BLUE))
+                    .rounded(px(4.))
                     .p(px(14.));
                 if item["screenshot"] == true {
                     asked = asked.child(note("Screen included"))
@@ -424,7 +426,7 @@ impl Board {
         .gap(px(6.))
         .px(px(4.))
         .text_size(px(13.))
-        .text_color(rgb(0xb2b4bb))
+        .text_color(rgb(SECONDARY))
         .child(icon(
             if open { "M6 9l6 6 6-6" } else { "M9 6l6 6-6 6" },
             14.,
@@ -482,10 +484,10 @@ impl Board {
         let open = self.disclosures.contains(&key);
         let mut card = col().flex_none().gap(px(8.)).when(pending, |d| {
             d.border_1()
-                .rounded(px(12.))
+                .rounded(px(6.))
                 .p(px(14.))
-                .border_color(rgb(0x675336))
-                .bg(rgb(0x181612))
+                .border_color(rgb(0x80592e))
+                .bg(rgb(0x211c16))
         });
         let hint = |s: &'static str| note(s).text_color(rgb(0xf3cb90));
         match tag {
@@ -563,12 +565,12 @@ impl Board {
                         for opt in list(&q["options"]) {
                             card = card.child(
                                 r.doc(text(&opt["label"]), "markdown", self, cx)
-                                    .text_color(rgb(0xbfd9fc)),
+                                    .text_color(rgb(0x9feafa)),
                             );
                             if !text(&opt["description"]).is_empty() {
                                 card = card.child(
                                     r.doc(text(&opt["description"]), "markdown", self, cx)
-                                        .text_color(rgb(0xb3b3b7)),
+                                        .text_color(rgb(SECONDARY)),
                                 )
                             }
                         }

@@ -1,16 +1,16 @@
 :root {
   color-scheme: dark;
 
-  --bg: #080808;
-  --surface: rgba(255, 255, 255, 0.055);
-  --radius: 12px;
-  --line: rgba(255, 255, 255, 0.105);
-  --text: #f1f1f2;
-  --text-2: #b3b3b7;
-  --text-3: #929297;
-  --blue: #75adff;
-  --green: #80c6a9;
-  --amber: #e9b46b;
+  --bg: #070b11;
+  --surface: #b2eaff0b;
+  --radius: 5px;
+  --line: #1d2b37;
+  --text: #e3ecf2;
+  --text-2: #b0beca;
+  --text-3: #8a9baa;
+  --blue: #77deed;
+  --green: #72cfb7;
+  --amber: #ffbf69;
   --red: #f28a8f;
 
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
@@ -24,17 +24,15 @@
   /* The curve a sheet opens with: quick off the mark, a long soft landing. */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --morph: 300ms;
-  /* How long the lamps take to print a new thread onto the list, or erase one. */
-  --print: 360ms;
+  --row-fade: 160ms;
   --blur: 3px;
   --press: 160ms;
   --hover: 150ms;
 
-  --pitch: 6px;
   --drag-height: 44px;
 
   /* Width of a transcript. */
-  --column: 760px;
+  --column: 800px;
   /* The window's edge margin. */
   --pad: 12px;
   /* Align the thread heading, messages and preview controls. */
@@ -71,7 +69,7 @@ body::before {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(ellipse 75% 64% at 50% 35%, #111112 0%, #0c0c0c 50%, transparent 90%);
+  background: radial-gradient(ellipse 60% 70% at 50% 30%, #09121d, #080e16 45%, transparent);
 }
 
 h1,
@@ -159,7 +157,9 @@ input::placeholder {
   position: relative;
   height: 100%;
   display: grid;
-  grid-template-rows: calc(50vh + var(--welcome) * 50vh) minmax(0, 1fr);
+  --board-stage: min(52vh, 530px);
+  --stage: calc(var(--board-stage) + var(--welcome) * (100vh - var(--board-stage)));
+  grid-template-rows: var(--stage) minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -181,95 +181,43 @@ input::placeholder {
   padding-top: var(--drag-height);
 }
 
-/* Leave the top edge draggable without painting or reserving a title bar. */
-.shell::before {
-  content: "";
+.toolbar {
   position: absolute;
   inset: 0 0 auto;
   height: var(--drag-height);
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px 0 85px;
+  font-size: 12.5px;
+  color: var(--text-3);
   -webkit-app-region: drag;
 }
 
-.shell .options-toggle {
-  position: absolute;
-  bottom: 14px;
-  right: 14px;
-  width: 34px;
-  height: 34px;
-  z-index: 1;
-}
+.drag { flex: 1; }
 
-.options-toggle .icon {
-  width: 20px;
-  height: 20px;
-  stroke-width: 3.5;
-}
-
-.options-toggle.has-update::after,
-.update-pill::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  background: var(--blue);
-  border-radius: 50%;
-}
-
-.options-toggle.has-update::after {
-  position: absolute;
-  top: 4px;
-  right: 3px;
-}
-
-.options {
-  position: fixed;
-  inset: auto 14px 54px auto;
-  margin: 0;
-  padding: 5px;
-  min-width: 226px;
-  background: #19191a;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  box-shadow: 0 8px 32px #0008;
-  color: var(--text);
-  font-size: 13px;
-}
-
-.options:popover-open {
-  animation: fade-in 130ms ease-out;
-}
-
-.options button,
-.options .update-pill {
+.toolbar button,
+.toolbar .update-pill {
+  -webkit-app-region: no-drag;
   display: flex;
-  width: 100%;
-  gap: 10px;
   align-items: center;
-  padding: 8px 10px;
-  border-radius: 8px;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  transition: color var(--hover), background var(--hover);
 }
 
-.options button:hover,
-.options-toggle:has(+ .options:popover-open) {
+.toolbar button:hover {
   color: var(--text);
   background: var(--surface);
 }
 
-.options .icon { color: var(--text-2); }
-
-.options kbd,
-.folder-name {
-  margin-left: auto;
-  color: var(--text-3);
-  background: none;
-  padding: 0;
-  border: 0;
-  font-size: 12px;
-}
+.update-pill { color: var(--blue); }
 
 .folder-name {
   white-space: nowrap;
-  max-width: 120px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -277,8 +225,7 @@ input::placeholder {
 .board-head,
 .board-head h2,
 .filters,
-.guide header,
-.row-folder {
+.guide header {
   display: flex;
   align-items: center;
 }
@@ -292,7 +239,7 @@ input::placeholder {
 
 .board {
   grid-area: 2 / 1;
-  width: min(880px, 100% - 80px);
+  width: min(720px, 100% - 80px);
   margin: 0 auto;
   min-height: 0;
   display: flex;
@@ -314,15 +261,13 @@ input::placeholder {
 }
 
 .board-head h2 {
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 580;
-  letter-spacing: -0.03em;
+  font-size: 15px;
+  font-weight: 500;
 }
 
-.filters {
-  gap: 2px;
-}
+.filters { gap: 2px; }
+.filters .text-btn { color: var(--text-3); }
+.filters .text-btn.active { color: var(--blue); background: transparent; }
 
 .expanded .board {
   grid-row: 1;
@@ -330,13 +275,13 @@ input::placeholder {
 }
 
 .guide {
-  max-width: min(540px, 90vw);
+  max-width: min(590px, 90vw);
   max-height: 85vh;
-  background: #151516;
+  background: #081722;
   color: var(--text);
-  border: 1px solid #303032;
+  border: 1px solid #265063;
   padding: 24px 28px;
-  border-radius: 20px;
+  border-radius: 10px;
   box-shadow: 0 25px 90px #0009;
 }
 
@@ -368,7 +313,7 @@ input::placeholder {
 }
 
 .guide dt {
-  color: var(--text-2);
+  color: var(--blue);
 }
 
 .guide dd { margin: 0; }
@@ -401,7 +346,7 @@ kbd {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #101011;
+  background: #06131dc9;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
@@ -425,31 +370,20 @@ kbd {
 }
 
 .row {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 13px 10px;
-  border-radius: var(--radius);
+  gap: 18px;
+  height: 63px;
+  padding: 0 10px;
+  border-radius: 8px;
   text-align: left;
-  transition: background var(--hover) ease, transform var(--press) var(--ease-out);
+  transition: background var(--hover), transform var(--press) var(--ease-out);
 }
 
-.row:focus-visible {
-  outline-offset: -2px;
-}
-
-.row:hover,
-.row:focus-visible {
-  background: var(--surface);
-}
-
-.row-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
+.row:focus-visible { outline-offset: -2px; }
+.row:is(:hover, :focus-visible) { background: var(--surface); }
 
 .row-title,
 .row-state {
@@ -459,66 +393,31 @@ kbd {
 }
 
 .row-title {
-  font-size: 14px;
-  font-weight: 550;
-  letter-spacing: -0.005em;
+  flex: 1;
+  font-size: 14.5px;
 }
+
+.row.is-done .row-title { color: var(--text-2); }
 
 .row-state {
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-
-.row-folder {
-  gap: 6px;
-  width: 16%;
+  position: absolute;
+  inset: 43px 110px auto 10px;
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--hover);
 }
 
-.row-folder span {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-.row-folder .icon { width: 14px; }
-
-.row-status,
-.row-time {
-  font: 11.5px var(--mono);
-}
-
-.thread-status { color: var(--status); }
+.row:is(:hover, :focus-visible) .row-state { opacity: 1; }
 
 .row-status {
-  width: 76px;
+  flex: none;
+  font-size: 12.5px;
   color: var(--status);
 }
 
-.row-time {
-  text-align: right;
-  width: 76px;
-  color: var(--text-3);
-}
-
-.row > .icon {
-  width: 14px;
-  color: var(--text-3);
-  opacity: 0;
-  transition: opacity var(--hover) ease, transform var(--press) var(--ease-out);
-}
-
-.row:focus-visible > .icon,
-.row:hover > .icon {
-  opacity: 1;
-  color: var(--blue);
-  transform: translateX(3px);
-}
-
-.row-state.is-live {
-  color: var(--text-2);
-}
+.row.is-done .row-status { color: var(--text-3); }
+.thread-status { color: var(--status); }
 
 /* A thread that no longer asks before acting says so beside its name when it
    is open: in ordinary type, set apart only by its colour. */
@@ -528,7 +427,7 @@ kbd {
 }
 
 .is-idle {
-  --status: #929297;
+  --status: #8a9baa;
 }
 
 .is-running {
@@ -545,40 +444,6 @@ kbd {
 
 .is-error {
   --status: var(--red);
-}
-
-.status-dot {
-  position: relative;
-  width: 8px;
-  height: 8px;
-  flex: none;
-  background: var(--status, var(--text-3));
-}
-
-.status-dot.is-done {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--green);
-}
-
-.status-dot.is-running::after,
-.status-dot.is-waiting::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border: 1px solid var(--status);
-  animation: ping 1.8s var(--ease-out) infinite;
-}
-
-@keyframes ping {
-  from {
-    transform: scale(0.5);
-    opacity: 0.9;
-  }
-
-  to {
-    transform: scale(1.5);
-    opacity: 0;
-  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -599,8 +464,8 @@ kbd {
 }
 
 .btn.primary {
-  background: #e4e4e6;
-  color: #111112;
+  background: #77deed;
+  color: #04141c;
 }
 
 .btn:hover:not(:disabled) {
@@ -647,8 +512,8 @@ kbd {
 
 .text-btn:hover,
 .text-btn.active {
-  color: var(--text);
-  background: var(--surface);
+  color: var(--blue);
+  background: #43daff1c;
 }
 
 .spinner {
@@ -845,9 +710,8 @@ kbd {
 }
 
 .asked {
-  align-self: flex-end;
-  max-width: 84%;
-  padding: 9px 14px;
+  padding: 14px;
+  border-left: 2px solid var(--blue);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--text-2);
@@ -1417,198 +1281,65 @@ kbd {
   grid-area: 1 / 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  --caption-height: calc(76px + var(--welcome) * 20px);
-  grid-template-rows: minmax(0, 1fr) var(--caption-height) 48px;
+  --diameter: min(410px, var(--stage) - 128px);
+  --inset: max(0px, (var(--diameter) - 210px) * 0.1);
+  grid-template-rows: var(--diameter) 32px 40px;
+  align-content: center;
   justify-items: center;
   align-items: center;
-  /* Keep the display and talk control together on tall windows. */
-  padding-block: calc(3vh + var(--welcome) * max(0px, 47vh - 286px));
-  isolation: isolate;
 }
 
 .voice-screen {
   grid-row: 1;
-  position: relative;
-  width: 100%;
-  height: calc(100% + 24px);
-  translate: 0 12px;
-  max-height: 540px;
-  min-height: 0;
-  background: radial-gradient(circle closest-side, #ffffff17, #ffffff08 63%, transparent);
-}
-
-.voice-screen::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(circle, #ffffff1a 0.7px, transparent 1px) center / 8px 8px;
-  mask-image: radial-gradient(ellipse, #000 5%, transparent 76%);
-  pointer-events: none;
+  translate: 0 var(--inset);
+  width: var(--diameter);
+  height: var(--diameter);
+  border-radius: 50%;
+  background: url("./art/dial.svg") center / contain no-repeat;
 }
 
 .voice-matrix {
   display: block;
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
 }
 
-.talk,
-.setup-hint {
-  grid-area: 3 / 1;
+.voice > :not(.voice-screen) {
+  translate: 0 calc(-1 * var(--inset));
 }
+
+.talk, .setup-hint { grid-area: 3 / 1; }
 
 .talk {
-  width: 224px;
-  height: 100%;
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: 27px 1fr auto;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px 0 15px;
-  border-radius: 13px;
-  font-size: 15px;
-  font-weight: 530;
-  letter-spacing: -0.01em;
-  color: var(--text);
-  background: linear-gradient(#ffffff0b, transparent), #202021;
-  border: 1px solid #ffffff30;
-  box-shadow: inset 0 1px #ffffff0f, 0 4px 16px #0006;
-  transition: transform var(--press) var(--ease-out), background-color 200ms ease,
-    border-color 200ms ease, box-shadow 250ms ease;
-}
-
-.talk:hover {
-  background-color: #29292b;
-  border-color: #ffffff50;
-}
-
-.talk:active { transform: var(--pressed); }
-
-.talk-symbol {
-  display: grid;
-  place-items: center;
-}
-
-.talk-symbol > * {
-  grid-area: 1 / 1;
-  transition: opacity 160ms ease, transform 340ms var(--ease-out);
-}
-
-.talk-symbol .icon {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2;
-  color: var(--blue);
-}
-
-.talk-meter {
-  opacity: 0;
-  transform: scale(0.35);
-  filter: drop-shadow(0 0 5px #529cff55);
-}
-
-.voice:not(.is-off) .talk-symbol .icon {
-  opacity: 0;
-  transform: scale(0.45);
-}
-
-.voice:not(.is-off) .talk-meter {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.talk-label { min-width: 0; }
-
-.talk-label span {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  animation: talk-reveal 260ms var(--ease-out);
-}
-
-.talk-key {
   display: flex;
   align-items: center;
-  color: #c6c6ca;
-  background: #0003;
-  font-size: 12px;
-  padding: 4px 7px;
+  gap: 10px;
+  height: 40px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  font-size: 14px;
+  transition: transform var(--press), background var(--hover);
 }
 
-.talk-key .icon {
-  width: 0;
-  height: 14px;
-  fill: currentColor;
-  transition: width 300ms var(--ease-out), margin 300ms var(--ease-out);
+.talk:hover { background: var(--surface); }
+.talk:active { transform: var(--pressed); }
+.voice:not(.is-off) .talk { color: var(--blue); }
+
+.stop-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
 }
 
-.voice:not(.is-off) .talk-key .icon {
-  width: 14px;
-  margin: 0 3px 0 -3px;
-}
+.talk-label span { animation: fade-in 150ms ease-out; }
 
-.talk.is-working { font-size: 13px; }
-.talk.is-working .talk-key span { display: none; }
-.talk.is-working .talk-key .icon { margin: 0; }
-
-.voice:not(.is-off) .talk {
-  background-color: #151619;
-  border-color: #82b8ff88;
-  box-shadow: inset 0 1px #ffffff12, inset 0 0 18px #549aff0d, 0 0 22px #428bff1a;
-}
-
-.voice.is-speaking .talk {
-  border-color: #d7e8ff80;
-  box-shadow: inset 0 1px #ffffff14, 0 0 20px #bddfff16;
-}
-
-.voice:not(.is-off) .talk:hover {
-  background-color: #202125;
-  border-color: #b4d4ffd1;
-}
-
-/* One pulse per press, even if the microphone opens immediately. */
-.voice:not(.is-off) .talk::before,
-.voice:not(.is-off) .talk::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  border-radius: inherit;
-  z-index: -1;
-  inset: -1px;
-  opacity: 0;
-}
-
-.voice:not(.is-off) .talk::before {
-  border: 1px solid #97c6ff;
-  box-shadow: 0 0 16px #529fff59;
-  animation: talk-pulse 650ms var(--ease-out);
-}
-
-.voice:not(.is-off) .talk::after {
-  background: conic-gradient(from 90deg at 3px 3px, transparent 75%, #a9d2ff 0) 0 0 / 5px 5px;
-  mask: linear-gradient(to right, transparent, black 68%, transparent) no-repeat 0 0 / 45% 100%;
-  animation: talk-sweep 680ms ease-out;
-}
-
-@keyframes talk-reveal {
-  from { opacity: 0; transform: translateY(var(--rise)); }
-}
-
-@keyframes talk-pulse {
-  0% { opacity: 0.9; }
-  100% { opacity: 0; transform: scale(1.11, 1.45); }
-}
-
-@keyframes talk-sweep {
-  0% { mask-position: -82% 0; opacity: 0; }
-  20% { opacity: 0.36; }
-  100% { mask-position: 182% 0; opacity: 0; }
+.talk-key {
+  padding: 2px 6px;
+  font: 11px/1.5 var(--sans);
+  color: var(--text-2);
+  background: #ffffff0f;
+  border: 1px solid #ffffff13;
 }
 
 .ticker {
@@ -1633,8 +1364,8 @@ kbd {
   flex: none;
 }
 
-.word.is-user { color: #a4a4aa; }
-.word.is-assistant { color: #93abc9; }
+.word.is-user { color: #b1c3ce; }
+.word.is-assistant { color: #b7e6f4; }
 
 .voice-error {
   grid-area: 2 / 1;
@@ -1657,20 +1388,13 @@ kbd {
 }
 
 .docked .voice {
+  --inset: 0px;
   grid-area: 2 / 1;
-  grid-template-rows: 0 35px 42px;
-  padding: 0 0 14px;
+  grid-template-rows: 0 35px 40px;
+  padding-bottom: 16px;
 }
 
-.docked .voice-screen {
-  position: absolute;
-  height: 68px;
-  bottom: 1px;
-  translate: none;
-  grid-row: auto;
-  mask-image: linear-gradient(to right, #000, transparent 39%, transparent 61%, #000);
-  z-index: -1;
-}
+.docked .voice-screen { display: none; }
 
 .setup-hint { color: var(--text-2); }
 
@@ -1897,7 +1621,7 @@ kbd {
 }
 
 .settings {
-  --column: 640px;
+  --column: 720px;
   --gutter: max(26px, calc((100vw - var(--column)) / 2 - var(--pad)));
 }
 
@@ -1962,73 +1686,10 @@ kbd {
 
 /* ---- Threads coming and going ----------------------------------------- */
 
-/* A thread is printed onto the list and erased from it by the window's own
-   lamps. A block of lit lamps crosses the row: arriving, the row appears in
-   its wake, left to right; deleted, the row disappears ahead of it, right to
-   left, the same path back. The grid stays anchored to the window while the rows move.
-
-   --sweep runs from 0 to 1.22: the block is 22% of the row wide, so it needs
-   that much more travel to leave the far edge. It is the one number animated;
-   the shapes below are worked out from it. The block is brightest at its
-   leading edge and thins out behind, like a lamp that has just gone past. Which rows get this is decided
-   in `RowMotion` (components/mounts.ts). */
-@property --sweep {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 1.22;
+.rows > li[data-arriving] {
+  animation: fade-in var(--row-fade) ease-out backwards;
 }
 
-.rows > li {
-  position: relative;
-}
-
-.rows > li[data-arriving],
-.row-ghost {
-  --lead: min(var(--sweep), 1);
-  --tail: max(var(--sweep) - 0.22, 0);
-  animation: sweep var(--print) var(--ease-in-out) backwards;
-}
-
-@keyframes sweep {
-  from {
-    --sweep: 0;
-  }
-}
-
-/* The block of lamps. */
-.rows > li[data-arriving]::after,
-.row-ghost::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: left bottom / var(--pitch) var(--pitch) fixed;
-}
-
-/* Arriving: the block leads from the left in the accent colour, and the row
-   is uncovered behind its trailing edge. */
-.rows > li[data-arriving]::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Crect y='2' width='4' height='4' fill='%234f8dff'/%3E%3C/svg%3E");
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent calc(var(--tail) * 100%),
-    #000 calc(var(--lead) * 100%),
-    transparent calc(var(--lead) * 100%)
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent calc(var(--tail) * 100%),
-    #000 calc(var(--lead) * 100%),
-    transparent calc(var(--lead) * 100%)
-  );
-}
-
-.rows > li[data-arriving] > .row {
-  clip-path: inset(0 calc((1 - var(--tail)) * 100%) 0 0);
-}
-
-/* Erased: a copy of the row, laid where the row was. The block comes from the
-   right in plain white and the row is gone ahead of its leading edge. */
 .row-ghosts {
   position: fixed;
   inset: 0;
@@ -2040,28 +1701,7 @@ kbd {
   position: fixed;
   margin: 0;
   list-style: none;
-  animation-fill-mode: both;
-}
-
-.row-ghost::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Crect y='2' width='4' height='4' fill='%23eceef4'/%3E%3C/svg%3E");
-  opacity: 0.8;
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent calc((1 - var(--lead)) * 100%),
-    #000 calc((1 - var(--lead)) * 100%),
-    transparent calc((1 - var(--tail)) * 100%)
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent calc((1 - var(--lead)) * 100%),
-    #000 calc((1 - var(--lead)) * 100%),
-    transparent calc((1 - var(--tail)) * 100%)
-  );
-}
-
-.row-ghost > .row {
-  clip-path: inset(0 calc(var(--lead) * 100%) 0 0);
+  animation: fade-out var(--row-fade) ease-out both;
 }
 
 /* The agent's running commentary only fades: it changes too often to move. */
@@ -2143,41 +1783,14 @@ kbd {
     animation-delay: 0ms !important;
   }
 
-  .voice:not(.is-off) .talk::before,
-  .voice:not(.is-off) .talk::after,
-  .status-dot::after,
   .pulse, .spinner {
     animation: none;
   }
 
-  .shell[data-ready]:not(.docked), .talk-symbol > *, .talk-key .icon { transition: none; }
-
-  .talk:hover, .row:is(:hover, :focus-visible) > .icon {
-    transform: none;
-  }
+  .shell[data-ready]:not(.docked) { transition: none; }
 
   .guide[open] {
     animation-name: fade-in;
-  }
-
-  /* No sweep and no lamps: a thread fades in, and a deleted one fades out. */
-  .rows > li[data-arriving],
-  .row-ghost {
-    animation: fade-in 200ms var(--ease-out) backwards;
-  }
-
-  .row-ghost {
-    animation: fade-out 200ms var(--ease-out) both;
-  }
-
-  .rows > li[data-arriving]::after,
-  .row-ghost::after {
-    content: none;
-  }
-
-  .rows > li[data-arriving] > .row,
-  .row-ghost > .row {
-    clip-path: none;
   }
 
   .tool::details-content,

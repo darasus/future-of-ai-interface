@@ -24,7 +24,6 @@ export const AppMessage = UiSchema.TaggedEnum({
   ToggledGuide: {},
   ToggledList: {},
   VoiceToggled: { setup: Schema.Boolean },
-  OptionsChanged: { open: Schema.Boolean },
   Filtered: { filter: Filter },
   ClickedThread: { id: Schema.String },
   ClickedSettings: {},
@@ -45,22 +44,20 @@ const rank: Record<ThreadStatus, number> = { waiting: 0, error: 0, running: 1, i
 
 const ThreadRow = (h: H, thread: ThreadSummary) => {
   const state = thread.activity !== "" ? thread.activity : thread.preview
+  const done = thread.status === "done"
+  const stamp = shortTime(thread.updatedAt)
+  const context = [
+    thread.provider === "codex" ? "Codex" : "Claude", folderName(thread.worktree?.repo ?? thread.cwd),
+    done ? "" : stamp, state
+  ].filter(Boolean).join("  ·  ")
   return h.li.key(thread.id).children(
     h.button.class("row", `is-${thread.status}`)
-      .attrs({ type: "button", title: [thread.title, thread.cwd, state].join("\n") })
+      .attrs({ type: "button", title: thread.cwd, "aria-label": `${thread.title} · ${statusLabel[thread.status]} · ${context}` })
       .on("click", AppMessage.ClickedThread({ id: thread.id }))
       .children(
-        h.span.class("status-dot", `is-${thread.status}`),
-        h.span.class("row-text").children(
-          h.span.class("row-title").children(thread.title),
-          h.span.class("row-state", thread.activity !== "" && "is-live").children(
-            thread.provider === "codex" ? "Codex" : "Claude", state !== "" && ` · ${state}`
-          )
-        ),
-        h.span.class("row-folder").children(Icon(h, "folder"), h.span(folderName(thread.worktree?.repo ?? thread.cwd))),
-        h.span.class("row-status").children(statusLabel[thread.status]),
-        h.span.class("row-time").children(shortTime(thread.updatedAt)),
-        Icon(h, "chevron")
+        h.span.class("row-title").children(thread.title),
+        h.span.class("row-state").children(context),
+        h.span.class("row-status").children(done ? stamp : statusLabel[thread.status])
       )
   )
 }
@@ -90,7 +87,6 @@ export const AppNoDeps = Html.component({
   model: Schema.Struct({
     expanded: Schema.Boolean,
     guideOpen: Schema.Boolean,
-    optionsOpen: Schema.Boolean,
     filter: Filter,
     selectedId: Schema.NullOr(Schema.String),
     settingsOpen: Schema.Boolean,
@@ -106,22 +102,21 @@ export const AppNoDeps = Html.component({
   }
 }).make({
   init: () => ({
-    expanded: false, guideOpen: false, optionsOpen: false, filter: "All" as const,
+    expanded: false, guideOpen: false, filter: "All" as const,
     selectedId: null, settingsOpen: false, returnId: null
   }),
   update: {
     ToggledList: ($) => $.evolve({ expanded: !$.model.expanded }).viewTransition(["resize"]),
     VoiceToggled: ($, { setup }) => setup
-      ? $.evolve({ optionsOpen: false, guideOpen: false, settingsOpen: true, returnId: null }).viewTransition(["switch"])
-      : $.evolve({ optionsOpen: false, guideOpen: false }),
-    ToggledGuide: ($) => $.evolve({ optionsOpen: false, guideOpen: !$.model.guideOpen }),
-    OptionsChanged: ($, { open }) => $.evolve({ optionsOpen: open }),
+      ? $.evolve({ guideOpen: false, settingsOpen: true, returnId: null }).viewTransition(["switch"])
+      : $.evolve({ guideOpen: false }),
+    ToggledGuide: ($) => $.evolve({ guideOpen: !$.model.guideOpen }),
     Filtered: ($, { filter }) => $.evolve({ filter, returnId: null }),
     ClickedThread: ($, { id }) =>
       $.evolve({ selectedId: id, settingsOpen: false, returnId: null }).viewTransition(["open"]),
-    ClickedFolder: ($) => $.evolve({ optionsOpen: false }).run(PickDefaultFolder.make().pipe(Command.asNoop)),
+    ClickedFolder: ($) => $.run(PickDefaultFolder.make().pipe(Command.asNoop)),
     ClickedSettings: ($) =>
-      $.evolve({ optionsOpen: false, settingsOpen: !$.model.settingsOpen, returnId: null }).viewTransition(["switch"]),
+      $.evolve({ settingsOpen: !$.model.settingsOpen, returnId: null }).viewTransition(["switch"]),
     RequestedCloseSettings: ($) => $.evolve({ settingsOpen: false }).viewTransition(["switch"]),
     RequestedCloseThread: ($) =>
       $.evolve({ selectedId: null, returnId: $.model.selectedId }).viewTransition(["close"]),
@@ -134,8 +129,8 @@ export const AppNoDeps = Html.component({
         returnId: id === null ? $.model.selectedId : null
       }).viewTransition(["switch"])
     },
-    ClickedDownloadUpdate: ($) => $.evolve({ optionsOpen: false }).run(RunUpdate.make({ action: "download" })),
-    ClickedInstallUpdate: ($) => $.evolve({ optionsOpen: false }).run(RunUpdate.make({ action: "install" })),
+    ClickedDownloadUpdate: ($) => $.run(RunUpdate.make({ action: "download" })),
+    ClickedInstallUpdate: ($) => $.run(RunUpdate.make({ action: "install" })),
     // Escape goes back one step: out of settings, then out of the thread.
     PressedEscape: ($) =>
       $.model.settingsOpen
@@ -150,7 +145,7 @@ export const AppNoDeps = Html.component({
     ),
     !model.guideOpen && HtmlSubscription.onDocument("keydown", ({ key, meta, editable, repeat }) => {
       if (repeat) return
-      if (key === "Escape" && !model.optionsOpen && (model.settingsOpen || model.selectedId !== null)) return AppMessage.PressedEscape()
+      if (key === "Escape" && (model.settingsOpen || model.selectedId !== null)) return AppMessage.PressedEscape()
       if (meta && key === ",") return AppMessage.ClickedSettings()
       if (key === "?" && !editable) return AppMessage.ToggledGuide()
     })
@@ -172,25 +167,20 @@ export const AppNoDeps = Html.component({
     return h.div.class(
       "shell", (detail || expanded) && "docked", !detail && expanded && "expanded", threads.length === 0 && "is-empty"
     ).onMount(MarkReady({ after: 900 })).children(
-      h.button.class("icon-btn", "options-toggle", !!updateAction && "has-update")
-        .attrs({ type: "button", title: "More options", "aria-label": "More options", popovertarget: "options" })
-        .children(Icon(h, "more")),
-      h.div.class("options").attrs({ id: "options", role: "group", "aria-label": "App options" })
-        .popover("auto", model.optionsOpen)
-        .on("toggle", ({ open }) => AppMessage.OptionsChanged({ open }))
-        .children(
-          settings !== null && !detail &&
-            h.button.attrs({ type: "button", title: `Change default folder · ${settings.defaultCwd}` })
-              .on("click", AppMessage.ClickedFolder()).children(
-                Icon(h, "folder"), "Default folder", h.span.class("folder-name").children(folderName(settings.defaultCwd))
-              ),
-          h.button.attrs({ type: "button", "aria-haspopup": "dialog" })
-            .on("click", AppMessage.ToggledGuide()).children(Icon(h, "guide"), "Voice guide", h.kbd("?")),
-          h.button.attr("type", "button").on("click", AppMessage.ClickedSettings()).children(
-            Icon(h, "settings"), model.settingsOpen ? "Close settings" : "Settings", h.kbd("⌘,")
-          ),
-          updateAction
-        ),
+      h.header.class("toolbar").children(
+        !detail && settings !== null &&
+          h.button.attrs({ type: "button", title: `Change default folder · ${settings.defaultCwd}` })
+            .on("click", AppMessage.ClickedFolder()).children(
+              Icon(h, "folder"), h.span.class("folder-name").children(folderName(settings.defaultCwd) || "Default folder")
+            ),
+        h.span.class("drag"),
+        updateAction,
+        h.button.attrs({ type: "button", "aria-haspopup": "dialog", title: "Voice guide (?)", "aria-label": "Voice guide" })
+          .on("click", AppMessage.ToggledGuide()).children(Icon(h, "guide")),
+        h.button.attrs({ type: "button", title: "Settings (⌘,)", "aria-label": model.settingsOpen ? "Close settings" : "Settings" }).on("click", AppMessage.ClickedSettings()).children(
+          Icon(h, "settings")
+        )
+      ),
       VoiceGuide(h, model.guideOpen, AppMessage.ToggledGuide()),
       // Keep the same conversation as the stage docks under a thread or settings.
       VoiceOrb(h, {

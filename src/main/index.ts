@@ -118,7 +118,7 @@ const createWindow = () => {
     minWidth: 980,
     minHeight: 640,
     show: false,
-    backgroundColor: "#080808",
+    backgroundColor: "#070b11",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
