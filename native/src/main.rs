@@ -15,10 +15,11 @@ use matrix::{Matrix, Mode};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-const TEXT: u32 = 0xf1f1f2;
-const MUTED: u32 = 0x929297;
-const BLUE: u32 = 0x75adff;
-const LINE: u32 = 0x252527;
+const TEXT: u32 = 0xe3ecf2;
+const SECONDARY: u32 = 0xb0beca;
+const MUTED: u32 = 0x8a9baa;
+const BLUE: u32 = 0x77deed;
+const LINE: u32 = 0x1d2b37;
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -57,10 +58,10 @@ fn button(
         .id(id)
         .cursor_pointer()
         .justify_center()
-        .rounded(px(8.))
+        .rounded(px(5.))
         .h(px(30.))
         .px(px(10.))
-        .hover(|s| s.bg(rgba(0xffffff15)))
+        .hover(|s| s.bg(rgba(0xb2eaff0b)))
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             action(this, cx);
@@ -87,6 +88,7 @@ struct Board {
     threads: Vec<Value>,
     detail: Value,
     background: std::sync::Arc<RenderImage>,
+    dial: std::sync::Arc<RenderImage>,
     picture: Option<std::sync::Arc<Image>>,
     previous: Page,
     confirm_delete: bool,
@@ -94,7 +96,6 @@ struct Board {
     artifact: Option<(String, Value)>,
     expanded: bool,
     filter: &'static str,
-    menu: bool,
     guide: bool,
     error: String,
     field: Option<&'static str>,
@@ -188,6 +189,10 @@ impl Board {
             memories: Value::Null,
             updates: Value::Null,
             background: art::backdrop(),
+            dial: cx
+                .svg_renderer()
+                .render_single_frame(include_bytes!("../../src/renderer/src/art/dial.svg"), 1.)
+                .unwrap(),
             picture: None,
             previous: Page::Board,
             confirm_delete: false,
@@ -198,7 +203,6 @@ impl Board {
             artifact: None,
             expanded: false,
             filter: "All",
-            menu: false,
             guide: false,
             error: String::new(),
             field: None,
@@ -221,7 +225,26 @@ impl Board {
         board.matrix.still = cx.reduce_motion();
         #[cfg(feature = "snapshots")]
         if board.snapshot.is_some() {
-            board.preview(cx)
+            board.preview(cx);
+            // Hidden windows receive no display-link ticks. Advance the same
+            // input callbacks and paint pipeline without taking desktop focus.
+            win.spawn(cx, async |cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(17))
+                        .await;
+                    if cx
+                        .update(|win, cx| {
+                            win.simulate_next_frame(cx);
+                            win.draw(cx).clear(cx);
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
         }
         board
     }
@@ -229,7 +252,6 @@ impl Board {
         self.engine.send(name, Value::Null)
     }
     fn open(&mut self, page: Page) {
-        self.menu = false;
         self.guide = false;
         self.field = None;
         self.edit.clear();
@@ -268,7 +290,6 @@ impl Board {
         cx.hide();
     }
     fn toggle(&mut self) {
-        self.menu = false;
         if self.matrix.mode != Mode::Off {
             self.matrix.mode = Mode::Off;
             self.matrix.speaking = false;
@@ -284,7 +305,6 @@ impl Board {
                 self.field = Some("openAiKey");
                 return;
             }
-            self.matrix.started = self.matrix.time;
             self.matrix.mode = Mode::Connecting;
             self.ticker = voice::Ticker::default();
             self.activity.clear();
@@ -478,8 +498,6 @@ impl Board {
     fn escape(&mut self) {
         if self.guide {
             self.guide = false
-        } else if self.menu {
-            self.menu = false
         } else if self.field.is_some() {
             self.field = None;
             self.edit.clear()
@@ -539,7 +557,6 @@ impl Board {
             }
             "?" | "/" if k.modifiers.shift || k.key == "?" => {
                 self.guide = !self.guide;
-                self.menu = false;
             }
             _ => return,
         }
@@ -568,6 +585,13 @@ impl Render for Board {
         #[cfg(feature = "snapshots")]
         if let Some((_, count)) = &self.snapshot {
             match std::env::var("FAI_VIEW").as_deref() {
+                Ok("hover") if *count == 14 => win.on_next_frame(|win, cx| {
+                    let size = win.viewport_size();
+                    win.simulate_mouse_move(
+                        point(size.width * 0.5, size.height * 0.52 + px(76.)),
+                        cx,
+                    );
+                }),
                 Ok("controls") => preview::controls(self, win, *count),
                 Ok("reader") => preview::reader(self, win, *count),
                 _ => (),
@@ -583,21 +607,21 @@ impl Render for Board {
                 win.request_animation_frame();
             }
         }
-        if !self.matrix.still || self.matrix.mode != Mode::Off || self.matrix.time < 1. {
+        let dock = self.page != Page::Board || self.expanded;
+        if (!dock && !self.matrix.still) || self.matrix.mode != Mode::Off || self.matrix.time < 1. {
             win.request_animation_frame();
         }
-        let size = win.viewport_size();
-        let height = f32::from(size.height);
-        let dock = self.page != Page::Board || self.expanded;
+        let height = f32::from(win.viewport_size().height);
         let vh = if dock {
             91.
         } else {
-            height * 0.5 * (1. + self.welcome)
+            let board = (height * 0.52).min(530.);
+            board + (height - board) * self.welcome
         };
         let mut shell = col()
             .size_full()
             .relative()
-            .bg(rgb(0x080808))
+            .bg(rgb(0x070b11))
             .text_color(rgb(TEXT))
             .font_family(".SystemUIFont")
             .text_size(px(13.5))
@@ -611,7 +635,7 @@ impl Render for Board {
                     .object_fit(ObjectFit::Fill),
             );
         if !dock {
-            shell = shell.child(self.stage(vh, height, false, dt, win, cx));
+            shell = shell.child(self.stage(vh, false, dt, win, cx));
         }
         let panel_height = height - vh;
         if dock || !self.threads.is_empty() {
@@ -632,7 +656,7 @@ impl Render for Board {
                     .h(px(panel_height))
                     .overflow_hidden()
                     .items_center()
-                    .when(dock, |d| d.pt(px(44.)))
+                    .when(dock, |d| d.pt(px(76.)))
                     .child(panel)
                     .with_animation(
                         panel_id,
@@ -642,19 +666,10 @@ impl Render for Board {
             )
         }
         if dock {
-            shell = shell.child(self.stage(vh, height, true, dt, win, cx));
+            shell = shell.child(self.stage(vh, true, dt, win, cx));
         }
         shell
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w_full()
-                    .h(px(44.))
-                    .on_mouse_down(MouseButton::Left, |_, win, _| win.start_window_move()),
-            )
-            .child(self.options(cx))
+            .child(self.toolbar(cx))
             .when(self.guide, |d| d.child(self.guide_panel(cx)))
     }
 }
@@ -668,9 +683,13 @@ fn main() {
         } else {
             initial
         };
+        let visible = !cfg!(feature = "snapshots") || std::env::var_os("FAI_SNAPSHOT").is_none();
         let bounds = Bounds::centered(None, initial, cx);
         cx.open_window(
             WindowOptions {
+                app_owns_titlebar_drag: true,
+                show: visible,
+                focus: visible,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(980.), px(640.))),
                 titlebar: Some(TitlebarOptions {
@@ -684,6 +703,8 @@ fn main() {
         )
         .detach_and_log_err(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.activate(true);
+        if visible {
+            cx.activate(true);
+        }
     })
 }

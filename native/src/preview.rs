@@ -7,7 +7,7 @@ impl Board {
         self.settings = json!({"hasOpenAiKey":true,"voiceModel":"realtime","voiceBackendModel":"reasoning","defaultCwd":"/projects/studio","preferSubscription":true});
         let view = std::env::var("FAI_VIEW").unwrap_or_default();
         if view == "controls" {
-            self.snapshot.as_mut().unwrap().1 = 21;
+            self.snapshot.as_mut().unwrap().1 = 23;
         }
         if view == "settings" {
             self.open(Page::Settings);
@@ -15,10 +15,6 @@ impl Board {
         }
         if view == "guide" {
             self.guide = true;
-            return;
-        }
-        if view == "menu" {
-            self.menu = true;
             return;
         }
         if view.is_empty() {
@@ -61,6 +57,7 @@ impl Board {
         .enumerate()
         {
             threads.push(json!({"id":i.to_string(),"title":title,"activity":activity,"status":status,"cwd":cwd,
+                "provider":if i%3==0 {"codex"} else {"claude"},
                 "updatedAt":chrono::Local::now().timestamp_millis()-i as i64*1000000}));
         }
         self.message(json!({"_tag":"Summaries","summaries":threads}), cx);
@@ -138,6 +135,15 @@ fn main() {
             t["items"] = json!([{"_tag":"User","text":"Can you fix the login redirect?"},{"_tag":"Assistant","text":"I found the cause in the session handler."},{"_tag":"Permission","toolName":"Bash","status":"pending","summary":"Run the authentication tests"}]);
             self.thread(t);
         }
+        if view == "listening" {
+            self.matrix.mode = Mode::Live;
+            self.spectrum = Spectrum {
+                input: vec![161; 240],
+                output: vec![],
+                bin_hz: 24.,
+            };
+            self.ticker.append(false, "What needs my attention?");
+        }
         if view == "speaking" || view == "thread" {
             self.matrix.mode = Mode::Live;
             self.matrix.time = 1.;
@@ -146,9 +152,9 @@ fn main() {
                 output: vec![169; 240],
                 bin_hz: 24.,
             };
-            self.ticker.append(false, "How are you today?");
+            self.ticker.append(false, "What needs me?");
             self.ticker
-                .append(true, "Doing well, thanks. What are you working on?");
+                .append(true, "The login fix needs permission to run tests.");
         }
     }
 }
@@ -189,30 +195,34 @@ pub fn controls(board: &Board, win: &mut Window, step: u8) {
         })
     };
     match step {
-        19 => click(w / 2., h * 0.47 - 24.),
-        17 => {
+        21 => click(w / 2., h * 0.52 - if h > 800. { 62. } else { 48. }),
+        19 => {
             assert!(board.matrix.mode == Mode::Connecting);
             key("space")
         }
-        15 => {
+        17 => {
             assert!(board.matrix.mode == Mode::Off);
-            click(w - 31., h - 31.)
+            click(w - 34., 22.)
+        }
+        15 => {
+            assert!(board.page == Page::Settings);
+            click(w - 76., 22.)
         }
         13 => {
-            assert!(board.menu);
-            click(w - 110., h - 78.)
+            assert!(board.guide);
+            key("escape")
         }
         11 => {
-            assert!(board.page == Page::Settings);
+            assert!(!board.guide);
             key("escape")
         }
         9 => {
             assert!(board.page == Page::Board);
-            click(w / 2. + 355., h / 2. + 15.)
+            click(w / 2. + 270., h * 0.52 + 15.)
         }
         7 => {
             assert_eq!(board.filter, "Done");
-            click(w / 2., h / 2. + 76.)
+            click(w / 2., h * 0.52 + 76.)
         }
         5 => {
             assert!(board.page == Page::Thread("2".into()));

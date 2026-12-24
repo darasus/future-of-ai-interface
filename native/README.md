@@ -7,8 +7,8 @@ service worker and runs the optimized GPUI app. The first run compiles Rust depe
 Use the same Node, pnpm and Xcode setup as the Electron app, plus stable Rust. Run
 `pnpm install --frozen-lockfile` once in a new checkout.
 
-GPUI draws the whole window, including the animated pixel display, talk button, scrolling
-caption, thread list, transcript, file viewer, voice guide and settings. Click the sphere
+GPUI draws the whole window, including the audio-reactive ring, talk button, scrolling
+caption, thread list, transcript, file viewer, voice guide and settings. Click the ring
 or press Space to toggle voice. Use ⌘, for Settings, ? for the guide and Esc to go back.
 
 The development copy stores its data in
@@ -60,8 +60,9 @@ cargo test --manifest-path native/Cargo.toml --locked -- --include-ignored
 cargo clippy --manifest-path native/Cargo.toml --locked --all-features --all-targets -- -D warnings
 ```
 
-The optional snapshot mode draws fixture data with the real GPUI renderer and exits.
-Set `FAI_VIEW` to `board`, `speaking`, `menu`, `settings`, `guide`, `thread`, `plan`,
+The optional snapshot mode draws fixtures offscreen with GPUI and exits.
+Use `FAI_COMPACT=1` to check the minimum window size.
+Set `FAI_VIEW` to `board`, `hover`, `listening`, `speaking`, `settings`, `guide`, `thread`, `plan`,
 `steps`, `rich`, `file`, `reader` or `controls`. Leave it unset for the empty board.
 The controls fixture exercises click targets and keyboard navigation. The reader
 fixture checks selection, copying, file navigation and link activation. Snapshot

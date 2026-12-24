@@ -121,8 +121,8 @@ fn inline(node: &Handle, mut fmt: Format, out: &mut Rich, depth: usize) {
         }
         "code" | "kbd" | "samp" | "mark" => {
             fmt.mono = true;
-            fmt.style.background_color = Some(rgb(0x202530).into());
-            fmt.style.color = Some(rgb(0xb7d2fa).into());
+            fmt.style.background_color = Some(rgb(0x102e40).into());
+            fmt.style.color = Some(rgb(0xa2e9ff).into());
         }
         "a" => fmt.href = attr(node, "href"),
         "br" => out.push("\n", &fmt),

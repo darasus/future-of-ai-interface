@@ -36,7 +36,7 @@ impl Ticker {
             let run = TextRun {
                 len: word.len(),
                 font: font(".SystemUIFont"),
-                color: rgb(if *assistant { 0x93abc9 } else { 0xa4a4aa }).into(),
+                color: rgb(if *assistant { 0xb7e6f4 } else { 0xb1c3ce }).into(),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
@@ -77,7 +77,7 @@ impl Ticker {
                         .left(px(cursor))
                         .opacity(opacity)
                         .whitespace_nowrap()
-                        .text_color(rgb(if assistant { 0x93abc9 } else { 0xa4a4aa }))
+                        .text_color(rgb(if assistant { 0xb7e6f4 } else { 0xb1c3ce }))
                         .child(line.text),
                 );
             }
@@ -88,7 +88,7 @@ impl Ticker {
 }
 
 impl Board {
-    fn talk(&self, dock: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn talk(&self, cx: &Context<Self>) -> impl IntoElement {
         let m = self.matrix;
         let active = m.mode != Mode::Off;
         let label = match m.mode {
@@ -99,159 +99,68 @@ impl Board {
             Mode::Live if !self.activity.is_empty() => &self.activity,
             Mode::Live => "Listening",
         };
-        let working = active && !self.activity.is_empty() && !m.speaking;
-        let elapsed = m.time - m.started;
-        let mut control = row()
-            .id("talk")
-            .relative()
-            .flex_none()
-            .w(px(224.))
-            .h(px(if dock { 42. } else { 48. }))
-            .pl(px(15.))
-            .pr(px(13.))
-            .gap(px(7.))
-            .rounded(px(13.))
-            .border_1()
-            .border_color(rgba(if m.speaking {
-                0xd7e8ff80
-            } else if active {
-                0x82b8ff88
+        button("talk", |s, _| s.toggle(), cx)
+            .role(Role::Button)
+            .aria_label(if active {
+                format!("{label}, stop talking")
             } else {
-                0xffffff30
-            }))
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(rgb(if active { 0x202124 } else { 0x2a2a2b }), 0.),
-                linear_color_stop(rgb(if active { 0x151619 } else { 0x202021 }), 1.),
-            ))
-            .shadow(vec![BoxShadow {
-                inset: false,
-                color: rgba(if active { 0x428bff25 } else { 0x00000066 }).into(),
-                offset: point(px(0.), px(if active { 0. } else { 4. })),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
-            }])
-            .cursor_pointer()
-            .hover(|d| {
-                d.border_color(rgba(if active { 0xb4d4ffd1 } else { 0xffffff55 }))
-                    .bg(rgb(0x28282a))
+                label.to_owned()
             })
-            .active(|d| d.bg(rgb(0x161618)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.toggle();
-                cx.notify()
-            }));
-        if active && !m.still && elapsed < 0.68 {
-            let p = 1. - (1. - elapsed / 0.68).powi(3);
-            let d = px(-1. - 12. * p);
-            control = control
-                .child(
-                    div()
-                        .absolute()
-                        .left(d)
-                        .right(d)
-                        .top(d)
-                        .bottom(d)
-                        .border_1()
-                        .rounded(px(13. + 12. * p))
-                        .border_color(rgba(0x97c6ff00 | ((1. - p) * 220.) as u32)),
-                )
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |b, _, win, _| {
-                            let front = (1. - (1. - elapsed / 0.68).powi(2)) * 340. - 60.;
-                            for x in (4..220).step_by(5) {
-                                let amount = (1. - (front - x as f32).abs() / 49.).max(0.);
-                                if amount == 0. {
-                                    continue;
-                                }
-                                for y in (4..f32::from(b.size.height) as i32 - 4).step_by(5) {
-                                    win.paint_quad(fill(
-                                        Bounds::new(
-                                            b.origin + point(px(x as f32), px(y as f32)),
-                                            size(px(3.), px(3.)),
-                                        ),
-                                        rgba(0xa9d2ff00 | (amount * 78.) as u32),
-                                    ));
-                                }
-                            }
-                        },
-                    )
-                    .absolute()
-                    .inset_0()
-                    .size_full(),
-                )
-        }
-        let symbol = row().justify_center().w(px(27.)).flex_none()
-            .when(active,|d|d.child(m.meter()))
-            .when(!active,|d|d.child(icon("M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",20.,BLUE)));
-        let caption = div()
-            .flex_1()
-            .text_center()
-            .text_size(px(if working { 13. } else { 15. }))
-            .font_weight(FontWeight::MEDIUM)
-            .truncate()
+            .h(px(40.))
+            .gap(px(10.))
+            .rounded(px(9.))
+            .text_size(px(14.))
+            .text_color(rgb(if active { BLUE } else { TEXT }))
+            .when(active, |d| {
+                d.child(div().size(px(8.)).rounded(px(2.)).bg(rgb(BLUE)))
+            })
             .child(label.to_owned())
-            .with_animation(
-                SharedString::from(format!("label-{label}")),
-                Animation::new(Duration::from_millis(170)),
-                |d, p| d.opacity(p),
-            );
-        control.child(symbol).child(caption).child(
-            row()
-                .flex_none()
-                .h(px(24.))
-                .px(px(7.))
-                .gap(px(5.))
-                .rounded(px(5.))
-                .border_1()
-                .border_color(rgb(0x373738))
-                .bg(rgba(0x00000033))
-                .font_family("Menlo")
-                .text_size(px(12.))
-                .text_color(rgb(0xc6c6ca))
-                .when(active, |d| d.child(div().size(px(7.)).bg(rgb(0xc6c6ca))))
-                .when(!working, |d| d.child("Space")),
-        )
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(5.))
+                    .text_size(px(11.))
+                    .text_color(rgb(SECONDARY))
+                    .bg(rgba(0xffffff0f))
+                    .border_1()
+                    .border_color(rgba(0xffffff13))
+                    .child("Space"),
+            )
     }
 
-    pub fn stage(
-        &mut self,
-        vh: f32,
-        height: f32,
-        dock: bool,
-        dt: f32,
-        win: &Window,
-        cx: &Context<Self>,
-    ) -> Div {
-        let welcome = self.welcome;
-        let padding = height * 0.03 + welcome * (height * 0.47 - 286.).max(0.);
-        let caption = if dock { 35. } else { 76. + 20. * welcome };
-        let button_y = if dock { 35. } else { vh - padding - 48. };
-        let region = (button_y - caption - padding).max(0.);
-        let matrix_h = if dock { 68. } else { (region + 24.).min(540.) };
+    pub fn stage(&mut self, vh: f32, dock: bool, dt: f32, win: &Window, cx: &Context<Self>) -> Div {
+        let caption = if dock { 35. } else { 32. };
+        let diameter = if dock { 0. } else { (vh - 128.).min(410.) };
+        let inset = (diameter - 210.).max(0.) * 0.1;
         let offset = if dock {
-            vh - 69.
+            0.
         } else {
-            padding + (region + 24. - matrix_h) * 0.5
+            (vh - diameter - 72.) * 0.5 + inset
         };
-        let mut stage = div().relative().flex_none().w_full().h(px(vh)).child(
-            div()
-                .absolute()
-                .top(px(offset))
-                .left_0()
-                .w_full()
-                .h(px(matrix_h))
-                .overflow_hidden()
-                .id("sphere")
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle();
-                    cx.notify()
-                }))
-                .child(self.matrix.surface()),
-        );
+        let button_y = offset + diameter + caption - 2. * inset;
+        let mut stage = col()
+            .relative()
+            .flex_none()
+            .items_center()
+            .w_full()
+            .h(px(vh));
+        if !dock {
+            stage = stage.child(
+                div()
+                    .absolute()
+                    .top(px(offset))
+                    .size(px(diameter))
+                    .id("dial")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle();
+                        cx.notify()
+                    }))
+                    .child(img(self.dial.clone()).absolute().size_full())
+                    .child(self.matrix.surface()),
+            );
+        }
         let mut slot = row()
             .absolute()
             .w_full()
@@ -281,7 +190,7 @@ impl Board {
                     .text_color(rgb(MUTED))
                     .child("Save your OpenAI API key to enable voice.")
             } else {
-                button.child(self.talk(dock, cx))
+                button.child(self.talk(cx))
             },
         )
     }
