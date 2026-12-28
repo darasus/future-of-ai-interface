@@ -1,5 +1,29 @@
 use gpui::{prelude::*, *};
-use std::f32::consts::PI;
+
+// Evenly spaced samples along an OKLab gradient, with a longer fade from red.
+// Keep the stops and the ribbon geometry in sync with VoiceMatrix.ts.
+const RAMP: [u32; 13] = [
+    crate::BACKGROUND,
+    0x132a7c,
+    0x1f4bff,
+    0x8aa9f6,
+    0xfff0dc,
+    0xffc18e,
+    0xff8f2b,
+    0xf4682c,
+    0xe8382c,
+    0xbe332a,
+    0x952c27,
+    0x491d1e,
+    crate::BACKGROUND,
+];
+const ROWS: usize = 14;
+
+fn color(position: f32) -> Rgba {
+    let index = position * (RAMP.len() - 1) as f32;
+    let i = (index as usize).min(RAMP.len() - 2);
+    rgb(RAMP[i]).blend(rgb(RAMP[i + 1]).alpha(index - i as f32))
+}
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Mode {
@@ -103,8 +127,31 @@ impl Matrix {
         };
         self.connecting = mix(target, self.connecting, (-dt / 0.145).exp());
     }
-    fn motion(&self) -> f32 {
-        if self.still { 0. } else { self.time }
+
+    // Sample one vertical slice of the ribbon. Low to high pitches run left to
+    // right. Microphone energy widens the blue edge, playback the warm edge.
+    fn column(&self, x: f32, span: f32) -> (f32, f32) {
+        let phase = 3.8 + (x - 0.5) * span;
+        let (t, pulse, level, input, output) = if self.still {
+            (0., 0., 0., 0., 0.)
+        } else {
+            let band = (x * (self.bands.len() - 1) as f32).round() as usize;
+            (
+                self.time,
+                self.connecting,
+                self.bands[band],
+                self.input,
+                self.output,
+            )
+        };
+        let center = 0.5
+            + 0.155 * (phase - 0.41 * t - 0.2).sin()
+            + 0.05 * (2.35 * phase + 0.31 * t - 2.45).sin()
+            + 0.04 * pulse * (phase - 3. * t).sin();
+        let half = 0.28 + 0.02 * (phase - 0.3 * t).sin() + 0.065 * level;
+        let top = (center - half - 0.055 * input).max(0.);
+        let bottom = (center + half + 0.055 * output).min(1.);
+        (top, bottom)
     }
 
     pub fn surface(self) -> impl IntoElement {
@@ -116,77 +163,33 @@ impl Matrix {
     }
 
     fn paint(&self, bounds: Bounds<Pixels>, win: &mut Window) {
-        let scale = f32::from(bounds.size.height) / 400.;
-        let center = bounds.center();
-        let t = self.motion();
-        let energy = if self.still {
-            0.
-        } else {
-            self.input.max(self.output)
-        };
-        let (light, shadow) = match self.mode {
-            Mode::Live if self.speaking => (0xa5ebff, 0x9985ff),
-            Mode::Live => (0x8cffe2, 0x30bad7),
-            _ => (0x92faff, 0x658aff),
-        };
-
-        // A family of slightly offset curves converges at the folds,
-        // concentrating light there without a second set of animated rings.
-        for j in -8i32..=8 {
-            let strand = j as f32 / 8.;
-            let width = if j == 0 { 1.65 } else { 0.85 };
-            let mut curve = PathBuilder::stroke(px(width * scale.max(0.75)));
-            for i in 0..144 {
-                let a = i as f32 * (2. * PI / 144.);
-                let (y, x) = a.sin_cos();
-                let phase = a * 2. + t * 0.5;
-                let fold = (phase + strand * 1.35).sin() + 0.6 * (a * 3. - t * 0.4 - strand).cos();
-                let r = 122.
-                    + (10. + energy * 10.) * fold
-                    + 4. * (a + t * 0.38 + strand).cos()
-                    + self.connecting * (a * 3. - t * 4.).sin() * 5.;
-                let p = center + point(px(x * r * scale), px(y * r * scale));
-                if i == 0 {
-                    curve.move_to(p);
-                } else {
-                    curve.line_to(p);
-                }
-            }
-            curve.close();
-            let alpha = if j == 0 {
-                242
-            } else {
-                30 + (8 - j.abs()) as u32 * 5
-            };
-            if let Ok(path) = curve.build() {
-                win.paint_path(
-                    path,
-                    linear_gradient(
-                        140.,
-                        linear_color_stop(rgba(light << 8 | alpha), 0.),
-                        linear_color_stop(rgba(shadow << 8 | alpha), 1.),
-                    ),
-                );
-            }
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if width <= 0. || height <= 0. {
+            return;
         }
-
-        for (i, base) in [10., 26., 40., 22., 10.].into_iter().enumerate() {
-            let level = if self.still {
-                0.
-            } else {
-                self.bands[i * 12 + 4]
-            };
-            let h = (base + level * 32.) * scale;
-            let w = 4. * scale;
-            let origin = center + point(px((i as f32 - 2.) * 10. * scale - w * 0.5), px(-h * 0.5));
-            win.paint_quad(quad(
-                Bounds::new(origin, size(px(w), px(h))),
-                px(w / 2.),
-                rgb(light),
-                px(0.),
-                rgba(0),
-                BorderStyle::default(),
-            ));
+        // Keep the central crest in place as the thread list shortens the stage.
+        let span = (2.7 * width / height).clamp(7.6, 12.4);
+        // Snap shared edges, not individual widths. Only the colors move.
+        let cell = height / ROWS as f32;
+        for col in 0..(width / cell).ceil() as usize {
+            let x = ((col as f32 + 0.5) * cell / width).min(1.);
+            let (top, bottom) = self.column(x, span);
+            let left = (col as f32 * cell).round();
+            let right = ((col + 1) as f32 * cell).min(width).round();
+            for row in 0..ROWS {
+                let y = (row as f32 + 0.5) / ROWS as f32;
+                if y <= top || y >= bottom {
+                    continue;
+                }
+                let y0 = (row as f32 * cell).round();
+                let y1 = ((row + 1) as f32 * cell).round();
+                let rect = Bounds::new(
+                    bounds.origin + point(px(left), px(y0)),
+                    size(px(right - left), px(y1 - y0)),
+                );
+                win.paint_quad(fill(rect, color((y - top) / (bottom - top))));
+            }
         }
     }
 }
@@ -194,6 +197,34 @@ impl Matrix {
 #[cfg(test)]
 mod tests {
     use super::{Matrix, Mode, band};
+
+    #[test]
+    fn microphone_and_playback_push_opposite_edges_of_the_ribbon() {
+        let mut mic = Matrix {
+            mode: Mode::Live,
+            ..Default::default()
+        };
+        let mut playback = mic;
+        mic.tick(0.1, &[220; 240], &[], 24.);
+        playback.tick(0.1, &[], &[220; 240], 24.);
+        let (mic_top, mic_bottom) = mic.column(0.5, 7.6);
+        let (speaker_top, speaker_bottom) = playback.column(0.5, 7.6);
+        assert!(mic_top < speaker_top && mic_bottom < speaker_bottom);
+    }
+
+    #[test]
+    fn reduced_motion_freezes_the_ribbon_but_not_speech_detection() {
+        let mut matrix = Matrix {
+            mode: Mode::Live,
+            still: true,
+            ..Default::default()
+        };
+        let before = matrix.column(0.25, 12.4);
+        matrix.tick(0.25, &[], &[220; 240], 24.);
+        assert!(matrix.speaking);
+        assert_eq!(matrix.column(0.25, 12.4), before);
+    }
+
     #[test]
     fn speech_follows_playback_from_the_worker() {
         let mut matrix = Matrix {

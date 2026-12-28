@@ -1,14 +1,14 @@
 :root {
   color-scheme: dark;
 
-  --bg: #070b11;
+  --bg: #07080f;
   --surface: #b2eaff0b;
   --radius: 5px;
-  --line: #1d2b37;
-  --text: #e3ecf2;
-  --text-2: #b0beca;
-  --text-3: #8a9baa;
-  --blue: #77deed;
+  --line: #262834;
+  --text: #f2f2f5;
+  --text-2: #bcbec9;
+  --text-3: #9498a9;
+  --blue: #96b4ff;
   --green: #72cfb7;
   --amber: #ffbf69;
   --red: #f28a8f;
@@ -62,14 +62,6 @@ body {
   overflow: hidden;
   user-select: none;
   cursor: default;
-}
-
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(ellipse 60% 70% at 50% 30%, #09121d, #080e16 45%, transparent);
 }
 
 h1,
@@ -427,7 +419,7 @@ kbd {
 }
 
 .is-idle {
-  --status: #8a9baa;
+  --status: var(--text-3);
 }
 
 .is-running {
@@ -464,7 +456,7 @@ kbd {
 }
 
 .btn.primary {
-  background: #77deed;
+  background: var(--blue);
   color: #04141c;
 }
 
@@ -1281,31 +1273,26 @@ kbd {
   grid-area: 1 / 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  --diameter: min(410px, var(--stage) - 128px);
-  --inset: max(0px, (var(--diameter) - 210px) * 0.1);
-  grid-template-rows: var(--diameter) 32px 40px;
-  align-content: center;
+  grid-template-rows: minmax(0, 1fr) 32px 44px;
+  padding-block: var(--drag-height) clamp(24px, var(--stage) * 0.12 - 18px, 108px);
   justify-items: center;
   align-items: center;
 }
 
+/* Keep the microphone shortcut in the center of the full-width artwork. */
 .voice-screen {
-  grid-row: 1;
-  translate: 0 var(--inset);
-  width: var(--diameter);
-  height: var(--diameter);
-  border-radius: 50%;
-  background: url("./art/dial.svg") center / contain no-repeat;
+  grid-area: 1 / 1;
+  width: min(410px, 100%);
+  height: min(410px, 100%);
 }
 
 .voice-matrix {
+  grid-area: 1 / 1;
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.voice > :not(.voice-screen) {
-  translate: 0 calc(-1 * var(--inset));
+  min-height: 0;
+  pointer-events: none;
 }
 
 .talk, .setup-hint { grid-area: 3 / 1; }
@@ -1314,32 +1301,37 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 40px;
-  padding-inline: 10px;
-  border-radius: 9px;
+  height: 44px;
+  padding-inline: 19px 14px;
+  border-radius: 22px;
+  color: var(--bg);
+  background: var(--text);
   font-size: 14px;
+  font-weight: 500;
   transition: transform var(--press), background var(--hover);
 }
 
-.talk:hover { background: var(--surface); }
-.talk:active { transform: var(--pressed); }
-.voice:not(.is-off) .talk { color: var(--blue); }
+.talk:hover { background: #fff; }
+.talk:active { transform: var(--pressed); background: #dcdde5; }
+.talk .icon { width: 17px; height: 17px; }
 
 .stop-mark {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 2px;
-  background: currentColor;
+  background: #1f4bff;
 }
+
+.is-speaking .stop-mark { background: #d83927; }
 
 .talk-label span { animation: fade-in 150ms ease-out; }
 
 .talk-key {
   padding: 2px 6px;
-  font: 11px/1.5 var(--sans);
-  color: var(--text-2);
-  background: #ffffff0f;
-  border: 1px solid #ffffff13;
+  font: 500 11px/1.5 var(--sans);
+  color: #51515b;
+  background: #07080f08;
+  border: 1px solid #07080f22;
 }
 
 .ticker {
@@ -1364,8 +1356,8 @@ kbd {
   flex: none;
 }
 
-.word.is-user { color: #b1c3ce; }
-.word.is-assistant { color: #b7e6f4; }
+.word.is-user { color: #b3caff; }
+.word.is-assistant { color: #ffe6ce; }
 
 .voice-error {
   grid-area: 2 / 1;
@@ -1388,13 +1380,13 @@ kbd {
 }
 
 .docked .voice {
-  --inset: 0px;
   grid-area: 2 / 1;
-  grid-template-rows: 0 35px 40px;
-  padding-bottom: 16px;
+  grid-template-rows: 0 35px 44px;
+  padding-block: 0 12px;
 }
 
-.docked .voice-screen { display: none; }
+.docked .voice-screen,
+.docked .voice-matrix { display: none; }
 
 .setup-hint { color: var(--text-2); }
 
