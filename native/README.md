@@ -7,9 +7,9 @@ service worker and runs the optimized GPUI app. The first run compiles Rust depe
 Use the same Node, pnpm and Xcode setup as the Electron app, plus stable Rust. Run
 `pnpm install --frozen-lockfile` once in a new checkout.
 
-GPUI draws the whole window, including the audio-reactive ring, talk button, scrolling
-caption, thread list, transcript, file viewer, voice guide and settings. Click the ring
-or press Space to toggle voice. Use ⌘, for Settings, ? for the guide and Esc to go back.
+GPUI draws the whole window, including the audio-reactive pixel ribbon, talk button, scrolling
+caption, thread list, transcript, file viewer, voice guide and settings. Click the center of the
+ribbon or press Space to toggle voice. Use ⌘, for Settings, ? for the guide and Esc to go back.
 
 The development copy stores its data in
 `~/Library/Application Support/future-of-ai-interface-native`. It starts with an empty

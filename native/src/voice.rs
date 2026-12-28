@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::VecDeque;
 
+const MIC: &str =
+    "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
+
 #[derive(Default)]
 pub struct Ticker {
     words: VecDeque<(bool, String)>,
@@ -33,10 +36,11 @@ impl Ticker {
         let mut skip = 0.;
         for (i, (assistant, word)) in self.words.iter().enumerate() {
             let word = SharedString::from(format!("{word} "));
+            let color = rgb(if *assistant { 0xffe6ce } else { 0xb3caff });
             let run = TextRun {
                 len: word.len(),
                 font: font(".SystemUIFont"),
-                color: rgb(if *assistant { 0xb7e6f4 } else { 0xb1c3ce }).into(),
+                color: color.into(),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
@@ -46,7 +50,7 @@ impl Ticker {
                 skip += f32::from(line.width());
             }
             width += f32::from(line.width());
-            lines.push((line, *assistant));
+            lines.push((line, color));
         }
         let target = ((480. - width) * 0.5).min(444. - width);
         let x = if still {
@@ -66,7 +70,7 @@ impl Ticker {
             .text_size(px(13.))
             .line_height(px(24.));
         let mut cursor = x;
-        for (line, assistant) in lines {
+        for (line, color) in lines {
             let len = f32::from(line.width());
             let mid = cursor + len / 2.;
             let opacity = (mid / 84.).min((480. - mid) / 38.).clamp(0., 1.);
@@ -77,7 +81,7 @@ impl Ticker {
                         .left(px(cursor))
                         .opacity(opacity)
                         .whitespace_nowrap()
-                        .text_color(rgb(if assistant { 0xb7e6f4 } else { 0xb1c3ce }))
+                        .text_color(color)
                         .child(line.text),
                 );
             }
@@ -99,20 +103,38 @@ impl Board {
             Mode::Live if !self.activity.is_empty() => &self.activity,
             Mode::Live => "Listening",
         };
-        button("talk", |s, _| s.toggle(), cx)
+        row()
+            .id("talk")
             .role(Role::Button)
             .aria_label(if active {
                 format!("{label}, stop talking")
             } else {
                 label.to_owned()
             })
-            .h(px(40.))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle();
+                cx.notify()
+            }))
+            .h(px(44.))
+            .pl(px(19.))
+            .pr(px(14.))
             .gap(px(10.))
-            .rounded(px(9.))
+            .rounded_full()
+            .bg(rgb(TEXT))
+            .hover(|s| s.bg(rgb(0xffffff)))
+            .active(|s| s.bg(rgb(0xdcdde5)))
             .text_size(px(14.))
-            .text_color(rgb(if active { BLUE } else { TEXT }))
-            .when(active, |d| {
-                d.child(div().size(px(8.)).rounded(px(2.)).bg(rgb(BLUE)))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(BACKGROUND))
+            .child(if active {
+                div()
+                    .size(px(10.))
+                    .rounded(px(2.))
+                    .bg(rgb(if m.speaking { 0xd83927 } else { 0x1f4bff }))
+                    .into_any_element()
+            } else {
+                icon(MIC, 17., BACKGROUND).into_any_element()
             })
             .child(label.to_owned())
             .child(
@@ -121,24 +143,21 @@ impl Board {
                     .py(px(2.))
                     .rounded(px(5.))
                     .text_size(px(11.))
-                    .text_color(rgb(SECONDARY))
-                    .bg(rgba(0xffffff0f))
+                    .text_color(rgb(0x51515b))
+                    .bg(rgba(0x07080f08))
                     .border_1()
-                    .border_color(rgba(0xffffff13))
+                    .border_color(rgba(0x07080f22))
                     .child("Space"),
             )
     }
 
     pub fn stage(&mut self, vh: f32, dock: bool, dt: f32, win: &Window, cx: &Context<Self>) -> Div {
         let caption = if dock { 35. } else { 32. };
-        let diameter = if dock { 0. } else { (vh - 128.).min(410.) };
-        let inset = (diameter - 210.).max(0.) * 0.1;
-        let offset = if dock {
-            0.
+        let button_y = if dock {
+            caption
         } else {
-            (vh - diameter - 72.) * 0.5 + inset
+            vh - 44. - (vh * 0.12 - 18.).clamp(24., 108.)
         };
-        let button_y = offset + diameter + caption - 2. * inset;
         let mut stage = col()
             .relative()
             .flex_none()
@@ -146,20 +165,32 @@ impl Board {
             .w_full()
             .h(px(vh));
         if !dock {
-            stage = stage.child(
-                div()
-                    .absolute()
-                    .top(px(offset))
-                    .size(px(diameter))
-                    .id("dial")
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle();
-                        cx.notify()
-                    }))
-                    .child(img(self.dial.clone()).absolute().size_full())
-                    .child(self.matrix.surface()),
-            );
+            let height = button_y - caption - 44.;
+            // The art spans the window. Keep the microphone shortcut centered
+            // so a click in the margins can't start a conversation.
+            let target = height.min(410.);
+            stage = stage
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(44.))
+                        .h(px(height))
+                        .w_full()
+                        .child(self.matrix.surface()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(44. + (height - target) * 0.5))
+                        .w(px(410.))
+                        .h(px(target))
+                        .id("ribbon")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle();
+                            cx.notify()
+                        })),
+                );
         }
         let mut slot = row()
             .absolute()

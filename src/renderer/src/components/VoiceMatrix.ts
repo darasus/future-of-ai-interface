@@ -5,7 +5,7 @@ import { type Spectrum, VoiceClient } from "../voice/VoiceClient.ts"
 const State = Schema.Literals(["off", "connecting", "live"])
 type State = typeof State.Type
 
-/** Frequencies sampled for the ring and its central level indicator. */
+/** Frequencies sampled across the ribbon, from left to right. */
 const LOW_HZ = 90
 const HIGH_HZ = 5000
 
@@ -36,9 +36,27 @@ const bandLevel = (bands: Uint8Array | null, binHz: number, from: number, to: nu
   return clamp(Math.pow(clamp((average - 0.24) / 0.6), 1.5))
 }
 
-const { sin, cos, abs, round, max, min, exp } = Math
+const { sin, round, max, min, exp } = Math
 
 const BANDS = 64
+const ROWS = 14
+
+// Match native/src/matrix.rs. Cache the shades between the OKLab samples
+// so animating the ribbon doesn't allocate a CSS string for every square.
+const ramp = [
+  0x07080f, 0x132a7c, 0x1f4bff, 0x8aa9f6, 0xfff0dc, 0xffc18e,
+  0xff8f2b, 0xf4682c, 0xe8382c, 0xbe332a, 0x952c27, 0x491d1e, 0x07080f
+]
+const colors = Array.from({ length: (ramp.length - 1) * 64 + 1 }, (_, step) => {
+  const index = step / 64
+  const i = min(Math.floor(index), ramp.length - 2)
+  const channels = [16, 8, 0].map((shift) => {
+    const a = (ramp[i]! >> shift) & 255
+    const b = (ramp[i + 1]! >> shift) & 255
+    return round(a + (b - a) * (index - i))
+  })
+  return `rgb(${channels.join(",")})`
+})
 
 const runMatrix = (
   canvas: HTMLCanvasElement,
@@ -50,8 +68,6 @@ const runMatrix = (
   if (!ctx) return () => undefined
 
   const still = matchMedia("(prefers-reduced-motion: reduce)")
-  let width = 0
-  let height = 0
   let lastFrame = 0
   let lastMode: State | undefined
   let speaking = false
@@ -62,12 +78,11 @@ const runMatrix = (
   const bands = new Float32Array(BANDS)
   const resize = () => {
     const scale = min(window.devicePixelRatio, 2)
-    if (canvas.clientWidth === width && canvas.clientHeight === height && canvas.width === round(width * scale)) return
-    width = canvas.clientWidth
-    height = canvas.clientHeight
-    canvas.width = round(width * scale)
-    canvas.height = round(height * scale)
-    ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2)
+    const width = round(canvas.clientWidth * scale)
+    const height = round(canvas.clientHeight * scale)
+    if (canvas.width === width && canvas.height === height) return
+    canvas.width = width
+    canvas.height = height
     // Changing the backing size clears it. Paint before the browser can
     // capture a blank canvas for a panel transition.
     draw(performance.now())
@@ -103,45 +118,39 @@ const runMatrix = (
     }
   }
 
-  // Match the native voice ring in a 400-unit square. Each stroke folds
-  // over the next so that light collects along the moving edge.
   const draw = (time: number) => {
+    const { width, height } = canvas
     if (!width || !height) return
     const t = still.matches ? 0 : time / 1000
-    const energy = still.matches ? 0 : max(input, output)
-    const [light, shadow] = state() === "live"
-      ? speaking ? ["#a5ebff", "#9985ff"] : ["#8cffe2", "#30bad7"]
-      : ["#92faff", "#658aff"]
-    const scale = height / 400
-    ctx.clearRect(-width / 2, -height / 2, width, height)
-    const gradient = ctx.createLinearGradient(-90 * scale, -110 * scale, 90 * scale, 110 * scale)
-    gradient.addColorStop(0, light)
-    gradient.addColorStop(1, shadow)
-    ctx.strokeStyle = gradient
-    for (let j = -8; j <= 8; j++) {
-      const strand = j / 8
-      ctx.lineWidth = (j === 0 ? 1.65 : 0.85) * max(0.75, scale)
-      ctx.globalAlpha = (j === 0 ? 242 : 30 + (8 - abs(j)) * 5) / 255
-      ctx.beginPath()
-      for (let i = 0; i < 144; i++) {
-        const a = i * 2 * Math.PI / 144
-        const phase = a * 2 + t * 0.5
-        const fold = sin(phase + strand * 1.35) + 0.6 * cos(a * 3 - t * 0.4 - strand)
-        const r = 122 + (10 + energy * 10) * fold + 4 * cos(a + t * 0.38 + strand) +
-          connecting * sin(a * 3 - t * 4) * 5
-        ctx.lineTo(cos(a) * r * scale, sin(a) * r * scale)
+    const mic = still.matches ? 0 : input
+    const reply = still.matches ? 0 : output
+    const pulse = still.matches ? 0 : connecting
+    const cell = height / ROWS
+    const span = min(12.4, max(7.6, 2.7 * width / height))
+    ctx.clearRect(0, 0, width, height)
+    for (let col = 0; col < Math.ceil(width / cell); col++) {
+      const x = min(1, (col + 0.5) * cell / width)
+      const phase = 3.8 + (x - 0.5) * span
+      const level = still.matches ? 0 : bands[round(x * (BANDS - 1))]!
+      const center = 0.5
+        + 0.155 * sin(phase - 0.41 * t - 0.2)
+        + 0.05 * sin(2.35 * phase + 0.31 * t - 2.45)
+        + 0.04 * pulse * sin(phase - 3 * t)
+      const half = 0.28 + 0.02 * sin(phase - 0.3 * t) + 0.065 * level
+      const top = max(0, center - half - 0.055 * mic)
+      const bottom = min(1, center + half + 0.055 * reply)
+
+      // Round the shared edges in device pixels to avoid seams at any scale.
+      const left = round(col * cell)
+      const right = round((col + 1) * cell)
+      for (let row = 0; row < ROWS; row++) {
+        const y = (row + 0.5) / ROWS
+        if (y <= top || y >= bottom) continue
+        const position = (y - top) / (bottom - top)
+        ctx.fillStyle = colors[round(position * (colors.length - 1))]!
+        const y0 = round(row * cell)
+        ctx.fillRect(left, y0, right - left, round((row + 1) * cell) - y0)
       }
-      ctx.closePath()
-      ctx.stroke()
-    }
-    ctx.globalAlpha = 1
-    ctx.fillStyle = light
-    for (const [i, base] of [10, 26, 40, 22, 10].entries()) {
-      const level = still.matches ? 0 : bands[i * 12 + 4]!
-      const h = (base + level * 32) * scale
-      ctx.beginPath()
-      ctx.roundRect(((i - 2) * 10 - 2) * scale, -h / 2, 4 * scale, h, 2 * scale)
-      ctx.fill()
     }
   }
 
@@ -165,7 +174,7 @@ const runMatrix = (
     }
     const target = mode === "connecting" && !still.matches ? 1 : 0
     connecting = target + (connecting - target) * exp(-dt / 145)
-    draw(time)
+    if (!still.matches) draw(time)
     lastFrame = time
     lastMode = mode
   }

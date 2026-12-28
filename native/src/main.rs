@@ -15,11 +15,12 @@ use matrix::{Matrix, Mode};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-const TEXT: u32 = 0xe3ecf2;
-const SECONDARY: u32 = 0xb0beca;
-const MUTED: u32 = 0x8a9baa;
-const BLUE: u32 = 0x77deed;
-const LINE: u32 = 0x1d2b37;
+const BACKGROUND: u32 = 0x07080f;
+const TEXT: u32 = 0xf2f2f5;
+const SECONDARY: u32 = 0xbcbec9;
+const MUTED: u32 = 0x9498a9;
+const BLUE: u32 = 0x96b4ff;
+const LINE: u32 = 0x262834;
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -87,8 +88,6 @@ struct Board {
     page: Page,
     threads: Vec<Value>,
     detail: Value,
-    background: std::sync::Arc<RenderImage>,
-    dial: std::sync::Arc<RenderImage>,
     picture: Option<std::sync::Arc<Image>>,
     previous: Page,
     confirm_delete: bool,
@@ -188,11 +187,6 @@ impl Board {
             account: Value::Null,
             memories: Value::Null,
             updates: Value::Null,
-            background: art::backdrop(),
-            dial: cx
-                .svg_renderer()
-                .render_single_frame(include_bytes!("../../src/renderer/src/art/dial.svg"), 1.)
-                .unwrap(),
             picture: None,
             previous: Page::Board,
             confirm_delete: false,
@@ -621,19 +615,12 @@ impl Render for Board {
         let mut shell = col()
             .size_full()
             .relative()
-            .bg(rgb(0x070b11))
+            .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
             .font_family(".SystemUIFont")
             .text_size(px(13.5))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
-            .child(
-                img(self.background.clone())
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Fill),
-            );
+            .on_key_down(cx.listener(Self::key));
         if !dock {
             shell = shell.child(self.stage(vh, false, dt, win, cx));
         }

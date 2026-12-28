@@ -14,7 +14,7 @@ for reading what they are doing and what they made.
   <a href="https://github.com/darasus/future-of-ai-interface/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Mac-2e86ff?style=for-the-badge&amp;logo=apple&amp;logoColor=white" height="40" alt="Download for Mac"></a>
 </p>
 
-![The board with a circular voice display, a thread waiting for approval, an active thread and three finished threads](native/preview.png)
+![The board with a pixelated voice ribbon, a thread waiting for approval, an active thread and three finished threads](native/preview.png)
 
 There are no text boxes and no buttons for directing a thread. Press Space, say what you want, and a
 voice assistant turns it into work for an agent, then tells you when the agent finishes or needs you.
@@ -74,10 +74,11 @@ To run a separate development copy of the [Rust and GPUI window](native/README.m
 ## Talking to it
 
 Press **Space** or click **Start talking** to begin. Press Space again to end the conversation.
-You can also click the voice ring. Control+Shift+Space works from any other app.
+You can also click the center of the pixel ribbon. Control+Shift+Space works from any other app.
 
-The ring responds to your voice in teal and the assistant’s voice in blue.
-The button says **Listening** or **Speaking**, with a single line of conversation above it.
+Your voice lifts the blue edge of the ribbon. The assistant’s voice extends the red edge.
+The button shows **Listening** or **Speaking**, with a single line of conversation above it.
+If you turn on Reduce Motion in macOS, the ribbon stays still and the button still shows who’s talking.
 
 On the [voice screen](docs/voice.png), click the folder at the top left to change where new threads
 start. The book icon opens the **Voice guide** and the sliders open **Settings**. Press **?** for

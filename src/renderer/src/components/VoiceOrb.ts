@@ -231,13 +231,12 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
     return h.div.class("voice", `is-${model.state}`, !idle && model.speaking && "is-speaking")
       .onMount(TrackScreen({ threadId: h.props.openThreadId }).pipe(Mount.map((never) => never)))
       .children(
+        h.canvas.class("voice-matrix").attr("aria-hidden", "true").onMount(
+          DrawVoice({ state: model.state }).pipe(Mount.map((active) => VoiceOrbMessage.Speaking({ active })))
+        ),
         h.button.class("voice-screen").attrs({
           type: "button", tabindex: "-1", "aria-label": action, "aria-keyshortcuts": "Space"
-        }).disabled(addingKey).on("click", VoiceOrbMessage.ClickedOrb()).children(
-          h.canvas.class("voice-matrix").onMount(
-            DrawVoice({ state: model.state }).pipe(Mount.map((active) => VoiceOrbMessage.Speaking({ active })))
-          )
-        ),
+        }).disabled(addingKey).on("click", VoiceOrbMessage.ClickedOrb()),
         !idle && words.length > 0 &&
           h.div.class("ticker").attrs({ role: "log", "aria-live": "off", "aria-label": "Conversation" }).children(
             h.div.class("ticker-run").onMount(RollTranscript({}).pipe(Mount.map((never) => never))).children(
@@ -249,7 +248,7 @@ export const VoiceOrbNoDeps = VoiceOrbDef.make({
           : h.button.class("talk").attrs({
             type: "button", "aria-label": idle ? action : `${label}, ${action}`, "aria-keyshortcuts": "Space"
           }).on("click", VoiceOrbMessage.ClickedOrb()).children(
-            !idle && h.span.class("stop-mark").attr("aria-hidden", "true"),
+            idle ? Icon(h, "mic") : h.span.class("stop-mark").attr("aria-hidden", "true"),
             h.span.class("talk-label").attr("role", "status").children(h.span.key(label).children(label)),
             h.kbd.class("talk-key").children("Space")
           ),
